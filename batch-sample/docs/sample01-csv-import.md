@@ -6,7 +6,8 @@
 
 - 基盤部品によるCSV読取（`CsvItemReaderFactory`、リスタート対応）
 - Bean Validation ＋ 業務チェック（`ValidatingItemProcessorBase` 継承）
-- 業務エラーのみ Skip（`BusinessSkipPolicy`）とエラーレコード退避（`ErrorRecordSkipListener`）
+- 業務エラーのみ Skip（`CumulativeBusinessSkipPolicy`）とエラーレコード退避（`ErrorRecordSkipListener`）
+  - Skip 上限はリスタートをまたいだ累計で判定する。上限で異常終了した後に同じパラメータでリスタートしても、前回の Skip 件数を引き継ぐため、上限を超える不正行を含むファイルは取り込まれない（Issue #128。architecture.md §5.2）
 - Skip 発生時の警告終了（終了コード2）
 - UPSERT による冪等な取込（同一ファイルの再実行で結果が変わらない）
 

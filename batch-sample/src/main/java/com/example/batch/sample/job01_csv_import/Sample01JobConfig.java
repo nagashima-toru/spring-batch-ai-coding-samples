@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.transaction.PlatformTransactionManager;
 
-import com.example.batch.core.exception.BusinessSkipPolicy;
+import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.exception.ErrorRecordSkipListener;
 import com.example.batch.core.execution.DuplicateRunPreventingJobExecutionListener;
 import com.example.batch.core.execution.JobParametersValidators;
@@ -68,6 +68,8 @@ public class Sample01JobConfig {
             ErrorRecordSkipListener<CustomerCsvRecord, Customer> sample01ErrorRecordSkipListener,
             LoggingStepExecutionListener loggingStepExecutionListener,
             SampleProperties properties) {
+        // 続きから再開する Step のため、Skip 上限をリスタートをまたいだ累計で判定する（architecture.md §5.2）
+        CumulativeBusinessSkipPolicy skipPolicy = new CumulativeBusinessSkipPolicy(properties.skipLimit());
         return new StepBuilder("sample01.01ImportStep", jobRepository)
                 .<CustomerCsvRecord, Customer>chunk(properties.chunkSize())
                 .reader(sample01CustomerReader)
@@ -75,7 +77,9 @@ public class Sample01JobConfig {
                 .writer(sample01CustomerWriter)
                 .transactionManager(transactionManager)
                 .faultTolerant()
-                .skipPolicy(new BusinessSkipPolicy(properties.skipLimit()))
+                .skipPolicy(skipPolicy)
+                .stream(skipPolicy)
+                .listener(skipPolicy)
                 .skipListener(sample01ErrorRecordSkipListener)
                 .listener(loggingStepExecutionListener)
                 .build();

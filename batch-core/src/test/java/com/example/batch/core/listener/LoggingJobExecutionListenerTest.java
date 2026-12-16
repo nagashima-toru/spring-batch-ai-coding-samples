@@ -18,7 +18,9 @@ import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.JobInstance;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.step.StepExecution;
+import org.springframework.batch.infrastructure.item.ExecutionContext;
 
+import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.execution.BatchExitCodes;
 
 class LoggingJobExecutionListenerTest {
@@ -40,6 +42,7 @@ class LoggingJobExecutionListenerTest {
         when(step.getSkipCount()).thenReturn(skipCount);
         when(execution.getStepExecutions()).thenReturn(List.of(step));
         when(execution.getAllFailureExceptions()).thenReturn(List.of());
+        when(execution.getExecutionContext()).thenReturn(new ExecutionContext());
         return execution;
     }
 
@@ -58,6 +61,32 @@ class LoggingJobExecutionListenerTest {
     @Test
     void Skipなしの完走ジョブはExitStatusを変更しない() {
         JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.COMPLETED, 0);
+
+        listener.afterJob(execution);
+
+        verify(execution, never()).setExitStatus(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void 前回の実行でSkipしリスタートではSkipしなかった完走ジョブは警告ExitStatusへ変更する() {
+        JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.COMPLETED, 0);
+        execution.getExecutionContext()
+                .putLong(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX + "importStep", 2L);
+
+        listener.afterJob(execution);
+
+        ArgumentCaptor<ExitStatus> captor = ArgumentCaptor.forClass(ExitStatus.class);
+        verify(execution).setExitStatus(captor.capture());
+        assertThat(captor.getValue().getExitCode())
+                .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
+    }
+
+    @Test
+    void 累計のSkip件数が0の完走ジョブはExitStatusを変更しない() {
+        JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.COMPLETED, 0);
+        execution.getExecutionContext()
+                .putLong(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX + "importStep", 0L);
+        execution.getExecutionContext().putLong("otherKey", 5L);
 
         listener.afterJob(execution);
 

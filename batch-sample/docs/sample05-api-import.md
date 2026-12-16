@@ -25,7 +25,7 @@
   - batch-core の `CountingItemStreamReader` が Reader（`RestApiPagingItemReader`、`inputFile` 指定時は `JsonItemReaderFactory` の Reader）を包んで数え、チャンクのコミットごとに Step の ExecutionContext の `sample05UserReadCounter.item.count` に保存する。リスタート時はこの値を引き継いで続きから数えるため、前回の件数に足し込まない。
   - Step の終了時（状態を問わない）に、この件数を Job の ExecutionContext の `apiUserReadCount` に保存する（前回の値は上書きする）。値が無い時は0件とし、COMPLETED なのに無い時（設定の誤り）は警告ログを出す。
   - 終端を確かめる null の読込は数えないため、最後のチャンクのコミット後に停止・失敗しても取得件数は変わらない。Issue #81 の経緯：以前は終端の読込1件を COMPLETED の時だけ差し引いており、最後のチャンクのコミット後に STOPPED・FAILED で終わると1件多くなったため、終端の読込を差し引く推定をやめた。
-  - 読込時の例外は Skip しない（`BusinessSkipPolicy` が Skip するのは `BusinessException`・`FlatFileParseException` だけで、Reader の例外は `SystemException` などになる）ため、Reader が返さなかった件は数え方に影響しない。
+  - 読込時の例外は Skip しない（`CumulativeBusinessSkipPolicy` が Skip するのは `BusinessException`・`FlatFileParseException` だけで、Reader の例外は `SystemException` などになる）ため、Reader が返さなかった件は数え方に影響しない。
   - StepExecution の読込件数（readCount）は使わない。Spring Batch 6 では、失敗した実行の readCount にロールバックしたチャンクの読込件数も入ることがあり、リスタート後の合計が水増しされて件数の突き合わせが失敗するため（Issue #79）。
 - `sample05.02CountCheckStep`：batch-core の `TableCountCheckTasklet` で、取得件数 `apiUserReadCount` が
   件数 API の `apiUserCount` と一致することを確かめる（最小件数＝最大件数＝`apiUserCount`）。
@@ -50,6 +50,7 @@
 - `JsonItemReaderFactory`：`inputFile` 指定時に保存済み JSON から取り込む（リプレイ）
 - `RetryableSystemException`：リトライを使い切った 5xx・接続エラーで異常終了する
 - `CountingItemStreamReader`：コミット済みの取得件数を数えて保存し、件数の突き合わせに使う
+- `CumulativeBusinessSkipPolicy`：入力チェックの Skip 上限をリスタートをまたいだ累計で判定する（Issue #128。architecture.md §5.2）
 - `TableCountCheckTasklet`：件数 API の件数と取得件数の突き合わせ（`sample05.02CountCheckStep`）
 
 ## 設定（application.yml）
