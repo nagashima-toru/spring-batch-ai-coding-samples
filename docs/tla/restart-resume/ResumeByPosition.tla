@@ -21,6 +21,32 @@
 \* 実装（Issue #135・PR #137）は batch-core の ResumeKeyCheckingItemReader。再開位置の要素のキーに加え、
 \* 業務キーを持たない要素で止まった場合のためにアンカー（それより前で最後に業務キーを持っていた要素）も
 \* 照合する。このモデルは再開位置のキーだけを照合し、キーは一意として扱う。方式設計書 §6.1 を参照。
+\*
+\* JobEcWindow は、Step の完了の記録から Job の ExecutionContext（以下 Job EC）の保存までの間に
+\* プロセスが落ちうるか（方式設計書 §6.1・§6.4 の「落ちる時点」）。前提にした Spring Batch 6.1.0 の保存順
+\* （Issue #136 でバイトコードを読んで確認。AnnounceRegionWarning.tla と同じ）:
+\*   1. チャンク・Tasklet のトランザクションをコミット（業務データと Step の EC）
+\*   2. AbstractStep が StepExecutionListener.afterStep を呼び（ここで Job EC に書くのはメモリ上だけ）、
+\*      StepExecution を COMPLETED で保存する
+\*   3. Step.execute が戻った後、SimpleStepHandler が Job EC を保存する
+\* 2 と 3 の間で落ちると、afterStep が Job EC に書いた値は DB に残らない。リスタートでは COMPLETED の Step は
+\* 飛ばされ（今回の JobExecution の StepExecution にも入らない）、Job EC は保存した値から始まる。
+\* 1 と 2 の間で落ちた場合は Step が COMPLETED でないので、その Step をやり直す（Crash で表す）。
+\* 今の実装でこの窓にかかわる値（コードを読んで確認。Issue #138・#139）:
+\*   - CumulativeBusinessSkipPolicy: 累計を Step の EC にコミットと同じトランザクションで保存し（Skip 上限の判定は
+\*     こちらを使う）、afterStep で Job EC にも書く。LoggingJobExecutionListener.isWarning は、今回の
+\*     JobExecution の StepExecution の Skip 件数と、Job EC の累計だけから警告（終了コード2）を決める
+\*   - sample05（Sample05JobConfig。Step の順は 件数 Step → 取込 Step → 件数突き合わせ Step）:
+\*     件数 API の件数は ApiUserCountTasklet が件数 Step の EC に保存し、ExecutionContextPromotionListener が
+\*     件数 Step の終了時に Job EC へ写す。取得件数は CountingItemStreamReader が取込 Step の EC に保存し、
+\*     ApiUserReadCountListener が取込 Step の終了時に Job EC へ書く。突き合わせの Tasklet は Job EC から読み、
+\*     件数 API の件数が無ければ突き合わせを飛ばし、取得件数が無ければ 0 件として比べる
+\* 抽象化: 件数 Step は最初の実行の初めにコミットと完了の記録まで済んでいるものとし（件数 API の件数は Input0 の
+\* 長さ）、その後の Job EC の保存だけを別の動作にする。件数 Step がコミット・完了の記録の前に落ちる場合は、
+\* リスタートで件数 API を呼び直すだけなので表していない。取込 Step の後の Step（sample05 の件数突き合わせ、
+\* ほかのジョブの後続 Step）とジョブの終了処理は1つの動作 EndJob にまとめる。
+\* JobEcWindow = FALSE のときは、取込 Step の完了の記録・Job EC の保存・ジョブの終了を1つの動作にする
+\* （Issue #128・#135 だけを見る構成。この窓を入れる前の仕様と同じ振る舞い）。
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
@@ -32,6 +58,7 @@ CONSTANTS
     Mutations,     \* 失敗とリスタートの間に起こりうる変化 \subseteq {"fix","delete","insert"}
     CountCheck,    \* TRUE: 完了時に件数を突き合わせる（sample05）
     CheckKey,      \* TRUE: リスタート時に再開位置のキーを照合する（#135 の修正案）
+    JobEcWindow,   \* TRUE: Step の完了の記録から Job EC の保存までの間にプロセスが落ちうる
     MaxRestarts,
     MaxMutations
 
@@ -39,22 +66,38 @@ VARIABLES
     src,            \* 今の入力
     invalid,        \* 今、不正な行
     pos,            \* コミット済みの読取件数（リスタートで読み飛ばす件数）
-    readCount,      \* CountingItemStreamReader のコミット済み件数（sample05）
+    readCount,      \* CountingItemStreamReader のコミット済み件数（取込 Step の EC。sample05）
     written,        \* 取り込んだ（DB に書いた）行
     skipped,        \* Skip してエラーレコードファイルへ退避した行
-    committedSkips, \* コミット済みの Skip 件数の累計（CumulativeBusinessSkipPolicy の保存値）
-    execSkips,      \* 今回の実行の Skip 件数（StepExecution の skipCount）
+    committedSkips, \* コミット済みの Skip 件数の累計（CumulativeBusinessSkipPolicy が取込 Step の EC に保存する値）
+    execSkips,      \* 今回の実行の Skip 件数（今回の JobExecution の取込 Step の skipCount。飛ばされたら 0）
     lastKey,        \* コミット済みの最後の行のキー（0 は無し）
     status,         \* "running" | "failed" | "completed" | "countNG" | "resumeNG"
+    pc,             \* 次にすること: "countJobEc" 件数 Step の Job EC の保存 / "import" 取込 Step /
+                    \*   "importJobEc" 取込 Step の Job EC の保存 / "end" 後続の Step とジョブの終了 / "done"
+    importDone,     \* 取込 Step の StepExecution が COMPLETED で保存されたか
+    memJobEc,       \* メモリ上の Job EC: [skip 累計, read 取得件数, api 件数 API の件数]（read・api は {} が無し）
+    dbJobEc,        \* 保存された Job EC（リスタートはここから始まる）
+    warned,         \* 警告終了（終了コード2）にしたか
+    checked,        \* 件数の突き合わせを行ったか
     restarts,
     mutations
 
 vars == <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips,
-          lastKey, status, restarts, mutations>>
+          lastKey, status, pc, importDone, memJobEc, dbJobEc, warned, checked, restarts, mutations>>
 
 Range(s) == {s[i] : i \in 1..Len(s)}
 Remove(s, i) == SubSeq(s, 1, i - 1) \o SubSeq(s, i + 1, Len(s))
 InsertAfter(s, i, y) == SubSeq(s, 1, i) \o <<y>> \o SubSeq(s, i + 1, Len(s))
+
+\* 件数 API の件数（件数 Step の EC に保存された値）
+ApiCount == Len(Input0)
+\* Job EC の値を読む（無ければ 0。突き合わせの Tasklet が取得件数の null を 0 とするのと同じ）
+ValueOf(s) == IF s = {} THEN 0 ELSE CHOOSE n \in s : TRUE
+
+\* 件数 Step が完了した直後の Job EC（件数 API の件数を写してある）
+EcAfterCount == [skip |-> 0, read |-> {}, api |-> IF CountCheck THEN {ApiCount} ELSE {}]
+EcEmpty == [skip |-> 0, read |-> {}, api |-> {}]
 
 Init ==
     /\ src = Input0
@@ -67,12 +110,19 @@ Init ==
     /\ execSkips = 0
     /\ lastKey = 0
     /\ status = "running"
+    /\ pc = IF CountCheck /\ JobEcWindow THEN "countJobEc" ELSE "import"
+    /\ importDone = FALSE
+    /\ memJobEc = EcAfterCount
+    /\ dbJobEc = IF CountCheck /\ JobEcWindow THEN EcEmpty ELSE EcAfterCount
+    /\ warned = FALSE
+    /\ checked = FALSE
     /\ restarts = 0
     /\ mutations = 0
 
 \* 次の1件を読んで1チャンクとしてコミットする（Skip 上限を超えたらロールバックして失敗）
 ReadNext ==
     /\ status = "running"
+    /\ pc = "import"
     /\ pos < Len(src)
     /\ LET x == src[pos + 1] IN
          IF x \in invalid THEN
@@ -94,32 +144,79 @@ ReadNext ==
               /\ lastKey' = x
               /\ UNCHANGED <<src, invalid, skipped, committedSkips, execSkips,
                              status, restarts, mutations>>
+    /\ UNCHANGED <<pc, importDone, memJobEc, dbJobEc, warned, checked>>
 
-\* 終端まで読んだ。sample05 は件数を突き合わせる（不一致は異常終了で、リスタートでは直らない）
-Finish ==
+\* 後続の Step（sample05 の件数突き合わせ）とジョブの終了処理。Job EC の値から判定する。
+\* 件数 API の件数が無ければ突き合わせを飛ばし、取得件数が無ければ 0 件として比べる（不一致は異常終了で、
+\* リスタートでは直らない）。警告は今回の実行の Skip 件数と Job EC の累計から決める（LoggingJobExecutionListener）
+Outcome(ec) == IF CountCheck /\ ec.api # {} /\ ValueOf(ec.read) # ValueOf(ec.api) THEN "countNG" ELSE "completed"
+Warn(ec) == execSkips > 0 \/ ec.skip > 0
+Checked(ec) == CountCheck /\ ec.api # {}
+
+\* 取込 Step が終端まで読んだ。afterStep が Job EC（メモリ上）に累計と取得件数を書き、StepExecution を COMPLETED で
+\* 保存する。窓が無ければ Job EC の保存とジョブの終了まで続けて行う
+FinishImport ==
     /\ status = "running"
+    /\ pc = "import"
     /\ pos = Len(src)
-    /\ status' = IF CountCheck /\ readCount # Len(Input0) THEN "countNG" ELSE "completed"
+    /\ LET ec == [skip |-> IF Cumulative THEN committedSkips ELSE memJobEc.skip,
+                  read |-> IF CountCheck THEN {readCount} ELSE memJobEc.read,
+                  api  |-> memJobEc.api] IN
+         /\ memJobEc' = ec
+         /\ importDone' = TRUE
+         /\ IF JobEcWindow
+            THEN /\ pc' = "importJobEc"
+                 /\ UNCHANGED <<dbJobEc, status, warned, checked>>
+            ELSE /\ dbJobEc' = ec
+                 /\ pc' = "done"
+                 /\ status' = Outcome(ec)
+                 /\ warned' = Warn(ec)
+                 /\ checked' = Checked(ec)
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips,
                    execSkips, lastKey, restarts, mutations>>
 
-\* チャンクの間でプロセスが落ちる・DB 障害などで失敗する（コミット済みの状態は残る）
+\* Step.execute が戻った後に、SimpleStepHandler が Job EC を保存する（件数 Step・取込 Step の後）
+SaveJobEC ==
+    /\ status = "running"
+    /\ pc \in {"countJobEc", "importJobEc"}
+    /\ dbJobEc' = memJobEc
+    /\ pc' = IF pc = "countJobEc" THEN "import" ELSE "end"
+    /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips,
+                   lastKey, status, importDone, memJobEc, warned, checked, restarts, mutations>>
+
+EndJob ==
+    /\ status = "running"
+    /\ pc = "end"
+    /\ pc' = "done"
+    /\ status' = Outcome(memJobEc)
+    /\ warned' = Warn(memJobEc)
+    /\ checked' = Checked(memJobEc)
+    /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips,
+                   lastKey, importDone, memJobEc, dbJobEc, restarts, mutations>>
+
+\* プロセスが落ちる・DB 障害などで失敗する（コミット済みの状態と保存済みの Job EC は残る。メモリ上の Job EC は
+\* Restart で保存した値に戻す）
 Crash ==
     /\ status = "running"
     /\ status' = "failed"
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips,
-                   execSkips, lastKey, restarts, mutations>>
+                   execSkips, lastKey, pc, importDone, memJobEc, dbJobEc, warned, checked,
+                   restarts, mutations>>
 
-\* 同じパラメータでリスタート。保存した件数 pos だけ読み飛ばして続きから読む。
+\* 同じパラメータでリスタート。Job EC は保存した値から始め、COMPLETED でない最初の Step から実行する。
+\* 取込 Step をやり直すときは、保存した件数 pos だけ読み飛ばして続きから読む。
 \* CheckKey のときは、読み飛ばした末尾（pos 件目）の行のキーを照合し、違えば異常終了する
 KeyMismatch == CheckKey /\ pos > 0 /\ (pos > Len(src) \/ src[pos] # lastKey)
 Restart ==
     /\ status = "failed"
     /\ restarts < MaxRestarts
-    /\ status' = IF KeyMismatch THEN "resumeNG" ELSE "running"
+    /\ status' = IF ~importDone /\ KeyMismatch THEN "resumeNG" ELSE "running"
+    /\ pc' = IF importDone THEN "end" ELSE "import"
+    /\ memJobEc' = dbJobEc
     /\ execSkips' = 0
     /\ restarts' = restarts + 1
-    /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, lastKey, mutations>>
+    /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, lastKey,
+                   importDone, dbJobEc, warned, checked, mutations>>
 
 \* 失敗とリスタートの間に入力が変わる
 Mutate ==
@@ -137,9 +234,9 @@ Mutate ==
                 src' = InsertAfter(src, i, y)
           /\ UNCHANGED invalid
     /\ UNCHANGED <<pos, readCount, written, skipped, committedSkips, execSkips,
-                   lastKey, status, restarts>>
+                   lastKey, status, pc, importDone, memJobEc, dbJobEc, warned, checked, restarts>>
 
-Next == ReadNext \/ Finish \/ Crash \/ Restart \/ Mutate
+Next == ReadNext \/ FinishImport \/ SaveJobEC \/ EndJob \/ Crash \/ Restart \/ Mutate
 
 Spec == Init /\ [][Next]_vars
 
@@ -153,4 +250,14 @@ NoLostSurvivor ==
         \A x \in Range(src) \cap Range(Input0) : x \in written \cup skipped
 \* 行をその場で直すだけ（行数・キーは変わらない）なら、キーの照合で止めない
 NoFalseReject == status # "resumeNG"
+
+\* 終了コード 0（警告でない正常終了）で終わった時、Skip してエラーレコードファイルへ退避した行が無い（Issue #138）
+WarnIfSkipped == (status = "completed" /\ ~warned) => skipped = {}
+
+\* 件数の突き合わせで異常終了するのは、取込 Step が読んだ件数（取込 Step の EC に保存された件数）と
+\* 件数 API の件数が本当に違う時だけ（Issue #139）
+NoFalseCountNG == status = "countNG" => readCount # ApiCount
+
+\* 件数の突き合わせを使う構成で正常終了した時、件数の突き合わせを行っている（Issue #139）
+CountCheckNotSkipped == (CountCheck /\ status = "completed") => checked
 =============================================================================

@@ -185,7 +185,10 @@ com.example.batch.sample/
   再実行されうる場合は、最後の実行だけでなく全実行の値を合わせる）
   - 既存の §5.3 の Skip 累計（`CumulativeBusinessSkipPolicy`）とサンプル05の取得件数は Job の `ExecutionContext` に
     書いており、同じ窓が残っている（未対応。Issue #138・#139）
-- 件数で位置を合わせる再開・Skip 上限の累計の正しさは TLA+ の仕様 `docs/tla/restart-resume/` で確かめている（§6.4）
+- TLA+ の仕様 `docs/tla/restart-resume/`（§6.4）では、件数で位置を合わせる再開と、Step の `ExecutionContext` に保存する
+  Skip 上限の累計の正しさを、Step の完了の記録から Job の `ExecutionContext` の保存までの間に落ちる場合も含めて確かめている。
+  Job の `ExecutionContext` の保存の窓による警告の消失（Issue #138）と件数の突き合わせの誤り（Issue #139）は、
+  MC_skip_warn・MC_count_read_window・MC_count_api_window で違反が出る（未修正）
 - **成功済みジョブの同一パラメータ再実行はエラーになる**のが正しい挙動（誤操作防止）。意図的な再処理は業務パラメータ（処理対象日等）を変えて実行する
 
 ### 6.2 冪等性
