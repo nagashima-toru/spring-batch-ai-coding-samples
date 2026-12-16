@@ -267,7 +267,7 @@
 | 7 | 形式不正（必須・桁・文字種・値域） | 業務 | `BusinessException`（`ValidatingItemProcessorBase`） | Skip | エラーファイル |
 | 8 | 実在しない日付・対象日と不一致 | 業務 | `BusinessException`（`OrderItemProcessor`） | Skip | エラーファイル |
 | 9 | ファイル内の重複（2件目以降） | 業務 | `BusinessException`（`OrderItemProcessor`） | Skip | エラーファイル |
-| 10 | Skip 件数が `skipLimit` を超過 | 業務（閾値超過） | `SkipLimitExceededException` | Step 4 失敗→異常終了（1） | ログ（超過までの Skip 行はエラーファイル） |
+| 10 | Skip 件数が `skipLimit` を超過 | 業務（閾値超過） | `SkipLimitExceededException` | Step 4 失敗→異常終了（1） | ログ（Skip した行の理由は WARN ログに出る。失敗したチャンクで Skip した行はエラーファイルに書かない。それより前にコミットしたチャンクの Skip 行は残る。architecture.md §5.2） |
 | 11 | ワーク・受注明細の一意制約違反 | システム（設計上発生しない想定） | `DuplicateKeyException` | 即時異常終了（1）。Step 5 なら全体ロールバック | ログ |
 | 12 | DB 接続断・SQL エラー | システム | `DataAccessException` 系 | 即時異常終了（1）→原因除去後リスタート | ログ |
 
@@ -400,7 +400,7 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 - 正常: 複数店舗・複数受注のファイル → 明細・集計の値（受注件数は受注番号の重複を除く）、終了コード0、エラーファイルが作られない
 - 警告: 不正行を含むファイル → 正常行だけ取込・集計、エラーファイルの内容（`line=` 付き）、終了コード2
 - 洗い替え: 同じ targetDate で別の scheduledTime により2回実行 → 1回目の明細・集計が2回目の内容に置き換わる。他の日のデータは変わらない
-- 異常: ファイルなし／ヘッダ不正 → 終了コード1、本テーブル不変。skipLimit 超過 → 終了コード1、本テーブル不変（旧データが残る）
+- 異常: ファイルなし／ヘッダ不正 → 終了コード1、本テーブル不変。skipLimit 超過 → 終了コード1、本テーブル不変（旧データが残る）、失敗したチャンクで Skip した行はエラーファイルに無い
 - Step 5 の一意制約違反（別の日に同じキーを事前登録）→ 終了コード1、本テーブル不変
 - リスタート: Step 4 の途中で失敗させ（例: 後半の行で DB 例外を起こす）、同一パラメータで再実行 → 最初から取り込み直し、
   最終結果（明細・集計・エラーファイルの内容・終了コード）が1回で成功した場合と同じ（エラーファイルに同じ行が重複しない）
@@ -442,4 +442,4 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 | 2026-10-21 | 1.7 | Issue #92: inputFile・errorFile がパスに変換できることを起動前に検証する（遅延解決で例外が入れ子にならないようにする）／Holder に引数なしコンストラクタが要らない理由（Objenesis）を明記／結合テストのログ回数の検証方法を明記 |
 | 2026-10-22 | 1.8 | Issue #76: `ValidatingItemProcessorBase#process` を final に戻した。§1 Bean 一覧の `orderDailySalesProcessor` の型を `ItemProcessor<OrderCsvRecord, OrderDetailWork>` にし、`@StepScope` の注記を直す |
 | 2026-12-16 | 1.9 | Issue #129: プロセス強制終了で `STARTED` のまま残った実行の扱いを追記（§3 #3a・§5 の是正手順。是正の前に ECS タスクの停止を確かめる（`STOPPED` または `MISSING`）、`ABANDONED` ではなく `FAILED` にする、Step 実行も直す、`MISSING` のときは動いているタスクの列挙も行う、残骸のせいで失敗した別の実行も古い順に1件ずつリスタートし、訂正実行済みの対象日の古い JobInstance は流し直さない、定時実行と重ねない）／システムテスト観点に残骸→是正→リスタートを追加／基本設計書 1.5 版への追従 |
-| 2026-12-16 | 1.10 | Issue #133: Step 4 の Skip/Retry に `ErrorRecordSkipListener` の `listener` 登録を追加／Step 3 のエラーファイル削除の理由に、同部品が Step の失敗時にロールバックしたチャンクの行を書かなくなった後も前の実行回でコミットした分が残ることを追記／基本設計書 1.6 版への追従 |
+| 2026-12-16 | 1.10 | Issue #133: Step 4 の Skip/Retry に `ErrorRecordSkipListener` の `listener` 登録を追加／Step 3 のエラーファイル削除の理由に、同部品が Step の失敗時にロールバックしたチャンクの行を書かなくなった後も前の実行回でコミットした分が残ることを追記／§3 の Skip 上限超過の行で、失敗したチャンクの Skip 行はエラーファイルに書かず WARN ログで確かめることに改訂／基本設計書 1.6 版への追従 |
