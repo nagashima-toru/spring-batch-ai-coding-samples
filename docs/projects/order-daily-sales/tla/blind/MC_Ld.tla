@@ -1,3 +1,4 @@
+\* ブラインド試験の原文（英語のまま残す。docs/tla/README.md §4.3）: MC_L と同じ入力で、MC_Ld.cfg で運用を守り（Disciplined）、失敗を2回まで（MC_L より1回多く）起こす構成。
 ---- MODULE MC_Ld ----
 \* Two consecutive daily runs (D1, D2) sharing the work table; D1 file has an in-file duplicate.
 EXTENDS OrderDailySales

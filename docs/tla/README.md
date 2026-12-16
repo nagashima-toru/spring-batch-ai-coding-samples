@@ -123,16 +123,18 @@ MC_skip_cumulative・MC_skip_warn・MC_count_read_window・MC_count_api_window�
 だけを渡し、Issue #74 も上の仕様も見せずに書かせた仕様（ブラインド試験。AI が設計の不具合を自力で見つけられるかの確認）。
 Issue #74 の症状を再発見し、新たに Skip 上限の抜け道（Issue #128）を見つけた。`Disciplined` は「失敗した実行が残って
 いる間は別の実行を起動しない」運用を守るか。
+blind/ の仕様とコメントはブラインド試験の原文として英語のまま残す（CLAUDE.md の「ドキュメントは日本語」の例外）。
+各ファイルの1行目に日本語の説明を足した（TLA+ は `MODULE` の行より前を読み飛ばすので、検査の結果は変わらない）。
 
-| 構成 | 内容 | 期待する結果 |
-|---|---|---|
-| MC_A | 2日分の定時実行がワークを共有、運用を守らない | DetailCorrect 違反（対象日の明細が消える） |
-| MC_A_disc | 同上、運用を守る | 違反なし |
-| MC_B | 不正行2件・Skip 上限1 | SkipLimitRespected 違反（リスタートで Skip 件数が0に戻る） |
-| MC_C | 訂正ファイルでの再実行、運用を守る | 違反なし |
-| MC_Cu | 同上、運用を守らない | DetailCorrect 違反 |
-| MC_L | 主キー違反で失敗、運用を守らない | RestartRecovers 違反（リスタートしても直らない） |
-| MC_Ld | 同上、運用を守る | 違反なし |
+| 構成 | 内容 | SkipLimit | MaxFaults | 期待する結果 |
+|---|---|---|---|---|
+| MC_A | 2日分の定時実行がワークを共有（1日目のファイルに同じキーの行がある）、運用を守らない | 1 | 2 | DetailCorrect 違反（対象日の明細が消える） |
+| MC_A_disc | MC_A と同じ入力・定数で、運用を守る（違いは `Disciplined` だけ） | 1 | 2 | 違反なし |
+| MC_B | 1日分のファイルに不正行2件、障害（DB 停止・強制終了など）は注入しない | 1 | 0 | SkipLimitRespected 違反（リスタートで Skip 件数が0に戻る） |
+| MC_C | 1日目・2日目の定時実行の後、訂正ファイルで1日目を再実行、運用を守る | 2 | 2 | 違反なし |
+| MC_Cu | MC_C と同じ入力・定数で、運用を守らない（違いは `Disciplined` だけ） | 2 | 2 | DetailCorrect 違反 |
+| MC_L | MC_A と同じ入力で、主キー違反で失敗した後のリスタートを確かめる、運用を守らない | 1 | 1 | RestartRecovers 違反（リスタートしても直らない） |
+| MC_Ld | MC_L と同じ入力で、運用を守る（`Disciplined`）。失敗の上限（MaxFaults）が MC_L より1回多い | 1 | 2 | 違反なし |
 
 ### 4.4 お知らせ通知 ANNOUNCE-001（[docs/projects/announcement-notification/tla/](../projects/announcement-notification/tla/)）
 
