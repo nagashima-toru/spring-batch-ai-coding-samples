@@ -2,12 +2,12 @@ package com.example.batch.core.item;
 
 import java.nio.charset.Charset;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.batch.infrastructure.item.file.FlatFileFooterCallback;
 import org.springframework.batch.infrastructure.item.file.FlatFileItemWriter;
 import org.springframework.batch.infrastructure.item.file.builder.FlatFileItemWriterBuilder;
 import org.springframework.batch.infrastructure.item.file.transform.RecordFieldExtractor;
 import org.springframework.core.io.WritableResource;
-import org.springframework.lang.Nullable;
 
 /**
  * 固定長ファイル用 ItemWriter のファクトリ（マルチバイト対応）。

@@ -3,6 +3,7 @@ package com.example.batch.core.item;
 import java.util.List;
 import java.util.function.IntFunction;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.infrastructure.item.support.AbstractItemCountingItemStreamItemReader;
@@ -81,7 +82,7 @@ public class RestApiPagingItemReader<T> extends AbstractItemCountingItemStreamIt
     }
 
     @Override
-    protected T doRead() {
+    protected @Nullable T doRead() {
         if (indexInPage >= currentPage.size()) {
             if (lastPageReached) {
                 return null;

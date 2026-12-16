@@ -1,5 +1,6 @@
 package com.example.batch.core.tasklet;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.scope.context.ChunkContext;
@@ -59,15 +60,15 @@ public abstract class AbstractApiCallTasklet<R> implements Tasklet {
      * API を呼び出す。HTTP エラーの例外変換・リトライは {@link BatchHttpClient} が行う。
      *
      * @param client HTTP Client 基盤
-     * @return API レスポンス
+     * @return API レスポンス（ボディが空なら null）
      */
-    protected abstract R callApi(BatchHttpClient client);
+    protected abstract @Nullable R callApi(BatchHttpClient client);
 
     /**
      * レスポンスを処理する（検証・保存・ExecutionContext への引き渡し等）。
      *
-     * @param response     API レスポンス
+     * @param response     API レスポンス（ボディが空なら null。null の扱いはサブクラスが決める）
      * @param contribution Step への貢献（件数カウント等に使用可）
      */
-    protected abstract void handleResponse(R response, StepContribution contribution);
+    protected abstract void handleResponse(@Nullable R response, StepContribution contribution);
 }
