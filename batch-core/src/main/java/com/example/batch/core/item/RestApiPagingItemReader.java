@@ -3,6 +3,7 @@ package com.example.batch.core.item;
 import java.util.List;
 import java.util.function.IntFunction;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.infrastructure.item.support.AbstractItemCountingItemStreamItemReader;
@@ -38,7 +39,7 @@ public class RestApiPagingItemReader<T> extends AbstractItemCountingItemStreamIt
 
     private static final Logger log = LoggerFactory.getLogger(RestApiPagingItemReader.class);
 
-    private final IntFunction<List<T>> pageFetcher;
+    private final IntFunction<@Nullable List<T>> pageFetcher;
     private final int pageSize;
     private final int firstPageNumber;
 
@@ -51,17 +52,17 @@ public class RestApiPagingItemReader<T> extends AbstractItemCountingItemStreamIt
      * ページ番号 0 始まりの Reader を生成する。
      *
      * @param name        Reader 名（ジョブ内で一意にする）
-     * @param pageFetcher ページ番号を受け取り1ページ分の要素を返す関数
+     * @param pageFetcher ページ番号を受け取り1ページ分の要素を返す関数（null を返したら空のページとして扱う）
      * @param pageSize    APIに要求するページサイズ（終端判定に使用する）
      */
-    public RestApiPagingItemReader(String name, IntFunction<List<T>> pageFetcher, int pageSize) {
+    public RestApiPagingItemReader(String name, IntFunction<@Nullable List<T>> pageFetcher, int pageSize) {
         this(name, pageFetcher, pageSize, 0);
     }
 
     /**
      * @param firstPageNumber 先頭ページ番号（0 始まり API なら 0、1 始まりなら 1）
      */
-    public RestApiPagingItemReader(String name, IntFunction<List<T>> pageFetcher, int pageSize,
+    public RestApiPagingItemReader(String name, IntFunction<@Nullable List<T>> pageFetcher, int pageSize,
             int firstPageNumber) {
         if (pageSize <= 0) {
             throw new IllegalArgumentException("pageSize は 1 以上を指定してください: " + pageSize);
@@ -81,7 +82,7 @@ public class RestApiPagingItemReader<T> extends AbstractItemCountingItemStreamIt
     }
 
     @Override
-    protected T doRead() {
+    protected @Nullable T doRead() {
         if (indexInPage >= currentPage.size()) {
             if (lastPageReached) {
                 return null;

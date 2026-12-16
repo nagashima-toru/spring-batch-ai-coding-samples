@@ -264,6 +264,7 @@ flowchart LR
 | 結合テスト | `{module}/target/failsafe-reports/` |
 | カバレッジ | `{module}/target/site/jacoco/` |
 | Checkstyle / SpotBugs | `{module}/target/site` 配下のレポート |
+| NullAway（null 安全） | コンパイルのエラー出力（`[NullAway]` で始まる行。レポートファイルは無い） |
 
 ### 5.2 上限と終了条件
 
@@ -293,6 +294,7 @@ flowchart LR
 
 - カバレッジ閾値（親 pom の `jacoco.coverage.minimum`）の変更
 - Checkstyle / SpotBugs の除外設定追加による回避（正当な抑止はユーザー了承後に理由コメント付きで）
+- NullAway の違反を `@SuppressWarnings("NullAway")`・`-Dnullaway.level=WARN`・`@NullMarked` の削除で回避すること（誤検知の抑止はユーザー了承後に理由コメント付きで）
 - テストの削除・`@Disabled` 化・アサーション弱体化による回避
 - 適用済み Flyway マイグレーションファイルの書き換えによる回避
 
@@ -309,5 +311,6 @@ flowchart LR
 | 「A job instance already exists and is complete」 | 成功済みジョブと同一パラメータで再実行している（`docs/architecture.md` §6.1 の正常挙動）。業務パラメータを変えるか、テストなら DB を初期化する |
 | ローカルDB の状態を初期化したい | `docker compose -f docker/compose.yaml down -v && docker compose -f docker/compose.yaml up -d` |
 | Checkstyle/SpotBugs 違反でビルド失敗 | `target/site` のレポートを確認し修正する。抑止が妥当な場合のみ理由コメント付きで除外設定へ追加 |
+| `[NullAway]` のエラーでコンパイルが失敗 | null を取りうる型に `org.jspecify.annotations.Nullable` を付けるか、null を確かめてから使う（coding-standards.md §1.1）。原因を一覧で見たい時だけ `-Dnullaway.level=WARN` で警告に下げて全件を出す |
 | クラウド環境で `./mvnw` が JDK 25 以外で動く、または `docker info` が失敗する | §1.4 の準備スクリプトを実行する |
 | クラウド環境で api.adoptium.net からの JDK 取得が 403 で失敗する | §1.4 の準備スクリプトが apt の OpenJDK 25 にフォールバックする。Temurin を使う時は §1.4 のとおり環境の設定で許可を足す |

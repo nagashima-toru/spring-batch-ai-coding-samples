@@ -48,6 +48,7 @@
 - [ ] 例外の握りつぶし・スタックトレース喪失（cause 未指定）なし
 - [ ] System.out / printStackTrace なし
 - [ ] Javadoc（公開クラス）・コメントが日本語で「なぜ」を説明している
+- [ ] batch-core の新しいパッケージに `@NullMarked` の `package-info.java` がある。null を取りうる型に `org.jspecify.annotations.Nullable` を付け、`org.springframework.lang.Nullable` を使っていない（§1.1）
 
 ## G. テスト
 

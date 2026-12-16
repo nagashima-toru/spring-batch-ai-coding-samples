@@ -1,5 +1,6 @@
 package com.example.batch.core.item;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.batch.infrastructure.item.util.ExecutionContextUserSupport;
@@ -72,7 +73,7 @@ public class CountingItemStreamReader<T> implements ItemStreamReader<T> {
     }
 
     @Override
-    public T read() throws Exception {
+    public @Nullable T read() throws Exception {
         T item = delegate.read();
         if (item != null) {
             count++;

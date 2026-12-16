@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.listener.SkipListener;
@@ -100,12 +101,12 @@ public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
     }
 
     /** 原因の表記。BusinessException ならメッセージ、それ以外ならクラスの単純名だけを返す。 */
-    private static String describe(Throwable t) {
+    private static @Nullable String describe(Throwable t) {
         return t instanceof BusinessException ? t.getMessage() : t.getClass().getSimpleName();
     }
 
     /** エラーレコードファイル用に、CR・LF・タブを半角空白1文字ずつへ置き換える（null は "null"）。 */
-    private static String singleLine(String message) {
+    private static String singleLine(@Nullable String message) {
         return String.valueOf(message).replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
     }
 

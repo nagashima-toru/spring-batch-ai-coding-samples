@@ -8,10 +8,20 @@
 - **Java 25 の標準機能を使う**: レコードは `record`、不変コレクションは `List.of()`、文字列結合はテキストブロック、`switch` 式・パターンマッチを積極的に使用する
 - インデントはスペース4、1行120文字以内、ファイルは UTF-8 / LF
 - `var` はローカル変数で右辺から型が自明な場合のみ使用可
-- null を返さない。「無い」は `Optional` / 空コレクションで表現する。引数の null 許容は `@Nullable` を明示
+- null を返さない。「無い」は `Optional` / 空コレクションで表現する。引数の null 許容は `@Nullable` を明示（§1.1）
 - フィールドインジェクション禁止。**コンストラクタインジェクション**のみ（`@Autowired` 省略）
 - ユーティリティクラスは `final` ＋ private コンストラクタ
 - マジックナンバー・リテラル直書き禁止。定数または `@ConfigurationProperties` へ外部化する
+
+### 1.1 null 安全（JSpecify・NullAway）
+
+- **batch-core の全パッケージに `@NullMarked` を付ける**（`package-info.java`）。印の付いたパッケージでは、注釈の無い型は null を許さない
+- null を取りうる引数・戻り値・フィールドには **`org.jspecify.annotations.Nullable`** を付ける。`org.springframework.lang.Nullable` は Spring Framework 7 で非推奨のため使わない
+- 注釈は型に付く（TYPE_USE）。戻り値は `public @Nullable String find()`、総称型のメソッドは `public <T> @Nullable T get()` と書く
+- フレームワークの約束で null を返すメソッド（`ItemReader#read` の入力終了、`StepExecutionListener#afterStep` の ExitStatus を変えない時など）は、「null を返さない」の例外として `@Nullable` を付けて null を返す
+- 検査は NullAway（Error Prone のプラグイン）がコンパイル時に行い、違反はビルドを止める。対象は `@NullMarked` のパッケージの本体のコードだけで、テストコードと batch-sample は対象外（親 POM の maven-compiler-plugin の設定）
+- 新しいパッケージを batch-core に作る時は `package-info.java` に `@NullMarked` を付ける。付け忘れると、そのパッケージは検査されない
+- 注釈処理器（spring-boot-configuration-processor など）を足す時は、親 POM の maven-compiler-plugin の `annotationProcessorPaths` に加える。依存に足すだけでは動かない（NullAway の設定で処理器の探し方が変わるため）
 
 ## 2. コメント・Javadoc
 
