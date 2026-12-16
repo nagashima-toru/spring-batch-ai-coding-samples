@@ -112,6 +112,18 @@ com.example.batch.sample/
 ### 5.2 Skip / Retry
 
 - Skip は `BusinessException` 系のみ許可し、`skipLimit`（既定10件）を必ず設定する
+- **`skipLimit` は、同一 JobInstance の実行とそのリスタートを通した Skip 件数の累計と比べる**。
+  Spring Batch は Skip 件数を Step の実行（StepExecution）ごとに数え、リスタートで 0 に戻す。そのため、
+  続きから再開する Chunk Step で前回の件数を引き継がないと、上限を超える不正レコードを含む入力でも、
+  上限で異常終了した後のリスタートで残りを取り込んで完走できてしまう（Issue #128）
+  - 続きから再開する Chunk Step（Reader が読取位置を `ExecutionContext` に保存する。§6.1）は
+    `CumulativeBusinessSkipPolicy` を使う。コミット済みのチャンクで Skip した件数の累計を、読取位置と同じく
+    Step の `ExecutionContext` に保存してリスタートで引き継ぎ、今回の件数と合計して上限と比べる。
+    `skipPolicy` に加えて `stream`・`listener` にも登録する（登録漏れは最初の Skip 判定か最初のコミットで例外にする）
+  - リスタートで Step を先頭からやり直す Chunk Step（Reader の `saveState(false)` 等）は `BusinessSkipPolicy` を使う。
+    前回 Skip した行を今回も読み直して Skip するため、累計すると二重に数える
+  - パーティション分割した Step では `CumulativeBusinessSkipPolicy` を使わない（1インスタンスが1つの StepExecution の
+    状態を持つため）
 - Skip したレコードは **エラーレコードファイル**（元レコード＋エラー理由）へ退避し、後続の手動リカバリを可能にする
 - エラーレコードファイルは「元レコード<TAB>エラー理由」の1行1レコードで書く。エラー理由に含まれる改行（CR・LF）とタブは半角空白に置き換え、元レコードは置き換えない
 - Retry は `RetryableSystemException` 系のみ許可し、リトライ回数（既定3回）・間隔は設定で外部化する
@@ -120,6 +132,10 @@ com.example.batch.sample/
 ### 5.3 警告終了
 
 - Skip が1件以上発生してジョブが完走した場合は **警告終了（終了コード2）** とし、運用で気付けるようにする
+- Skip の有無はリスタートをまたいで判定する。前回の実行で Skip し、リスタートでは Skip しなかった場合も警告終了とする
+  （Skip した行はエラーレコードファイルに残っており、確認が要るため）。`CumulativeBusinessSkipPolicy` が Step ごとの
+  累計を Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれも見て判定する
+  （Job の `ExecutionContext` はリスタートで引き継がれ、再実行されない完了済み Step の分も残る）
 
 ## 6. リラン設計
 

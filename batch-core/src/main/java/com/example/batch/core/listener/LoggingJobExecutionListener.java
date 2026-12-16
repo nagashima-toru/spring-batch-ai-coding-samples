@@ -2,6 +2,7 @@ package com.example.batch.core.listener;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +13,7 @@ import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.listener.JobExecutionListener;
 import org.springframework.batch.core.step.StepExecution;
 
+import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.execution.BatchExitCodes;
 
 /**
@@ -24,7 +26,8 @@ import com.example.batch.core.execution.BatchExitCodes;
  *       {@code jobExecutionId} を設定（以降の全ログに付与される）</li>
  *   <li>終了時: ステータス・所要時間・読取/書込/Skip 件数の合計を INFO 出力</li>
  *   <li>Skip が1件以上あり完走した場合、ExitStatus を
- *       {@code COMPLETED_WITH_WARNING} へ変更（警告終了＝終了コード2。方式設計 §5.3）</li>
+ *       {@code COMPLETED_WITH_WARNING} へ変更（警告終了＝終了コード2。方式設計 §5.3）。
+ *       {@link CumulativeBusinessSkipPolicy} を使う Step は、リスタートをまたいだ累計で判定する</li>
  *   <li>失敗時は失敗例外を ERROR 出力</li>
  * </ul>
  *
@@ -90,13 +93,28 @@ public class LoggingJobExecutionListener implements JobExecutionListener {
     /**
      * 警告終了とすべきかを判定する。既定では Skip 件数が1件以上の場合に警告とする。
      *
+     * <p>今回の実行の Step の Skip 件数に加え、{@link CumulativeBusinessSkipPolicy} が Job の
+     * ExecutionContext に書いた Step ごとの累計も見る。Job の ExecutionContext はリスタートで引き継がれるため、
+     * 前回の実行で Skip しリスタートでは Skip しなかった場合も警告になる（方式設計 §5.3）。</p>
+     *
      * @param jobExecution 完走したジョブの実行情報
      * @return 警告終了とする場合 true
      */
     protected boolean isWarning(JobExecution jobExecution) {
-        return jobExecution.getStepExecutions().stream()
+        long currentSkipCount = jobExecution.getStepExecutions().stream()
                 .mapToLong(StepExecution::getSkipCount)
-                .sum() > 0;
+                .sum();
+        return currentSkipCount > 0 || hasCumulativeSkip(jobExecution);
+    }
+
+    private static boolean hasCumulativeSkip(JobExecution jobExecution) {
+        for (Map.Entry<String, Object> entry : jobExecution.getExecutionContext().entrySet()) {
+            if (entry.getKey().startsWith(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX)
+                    && entry.getValue() instanceof Number count && count.longValue() > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private long elapsedMillis(JobExecution jobExecution) {

@@ -39,7 +39,8 @@ implementation Skill の「最重要ルール」表にある基盤部品ごと�
 | `RestApiPagingItemReader` | `job05_api_import` / `Sample05JobConfig` |
 | `CountingItemStreamReader` | `job05_api_import` / `Sample05JobConfig`（件数 API と突き合わせる取得件数） |
 | `ValidatingItemProcessorBase` | `job01_csv_import` / `CustomerItemProcessor`、`job02_fixedlength_import` / `ProductItemProcessor`、`job_order_daily_sales` / `OrderItemProcessor` |
-| `BusinessSkipPolicy` | `job01_csv_import` / `Sample01JobConfig`、`job02_fixedlength_import` / `Sample02JobConfig`、`job_announcement_notify` / `AnnouncementNotifyJobConfig` |
+| `BusinessSkipPolicy` | `job_order_daily_sales` / `OrderDailySalesJobConfig`（リスタートで取込を先頭からやり直す Step） |
+| `CumulativeBusinessSkipPolicy` | `job01_csv_import` / `Sample01JobConfig`、`job02_fixedlength_import` / `Sample02JobConfig`、`job05_api_import` / `Sample05JobConfig`、`job_announcement_notify` / `AnnouncementNotifyJobConfig`（続きから再開する Step。Skip 上限をリスタートをまたいだ累計で判定） |
 | `ErrorRecordSkipListener` | `job01_csv_import` / `Sample01JobConfig`、`job02_fixedlength_import` / `Sample02JobConfig`、`job_announcement_notify` / `AnnouncementNotifyJobConfig` |
 | `FileExistenceCheckTasklet` | `job06_flow_job` / `Sample06JobConfig`、`job_order_daily_sales` / `OrderDailySalesJobConfig` |
 | `FileMoveTasklet` | `job03_file_export` / `Sample03JobConfig`（一時出力→配置） |

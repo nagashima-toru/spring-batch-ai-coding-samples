@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ANNOUNCE-001 / announcementNotifyJob |
-| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.2 版） |
+| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.3 版） |
 | ステータス | レビュー済み（2026-08-09 設計レビュー・コードレビュー指摘反映済み） |
 
 ## 1. ジョブ構成
@@ -67,7 +67,7 @@
 | Reader | `notifyTargetReader`（`MyBatisCursorItemReader<NotifyCandidate>`、queryId=`NotifyTargetMapper.selectNotifyTargets`） | `MyBatisCursorItemReader`（カーソルフェッチ。§9.2。job03 と同様の構成） |
 | Processor | `NotifyCandidateItemProcessor`（新規、`ValidatingItemProcessorBase<NotifyCandidate, MailSend>` を継承） | `ValidatingItemProcessorBase` |
 | Writer | `announcementNotifyMailWriter`（`MyBatisBatchItemWriter<MailSend>`、statementId=`MailSendMapper.insert`、`assertUpdates(false)`） | `MyBatisBatchItemWriter`（ON CONFLICT DO NOTHING により更新件数0が正常発生するため job01 と同様 `assertUpdates(false)`） |
-| Skip/Retry | `BusinessSkipPolicy(properties.skipLimit())` ／ `ErrorRecordSkipListener<NotifyCandidate, MailSend>` | `BusinessSkipPolicy`、`ErrorRecordSkipListener` |
+| Skip/Retry | `CumulativeBusinessSkipPolicy(properties.skipLimit())`（`skipPolicy`・`stream`・`listener` に登録。Step3 は続きから再開するため、Skip 上限をリスタートをまたいだ累計で判定する。§5） ／ `ErrorRecordSkipListener<NotifyCandidate, MailSend>` | `CumulativeBusinessSkipPolicy`、`ErrorRecordSkipListener` |
 | チャンクサイズ | `properties.chunkSize()`（`SampleProperties`。既定100） | `SampleProperties` |
 
 #### 処理フロー
@@ -141,6 +141,12 @@
 - **途中失敗時**: 同一 `scheduledTime` パラメータでリスタートすると、失敗した Step から再開する
   - Step1・Step2・Step4（Tasklet）: いずれも `WHERE status='...'` による条件付き一括 UPDATE のため、Step 単位で最初から再実行しても結果は変わらない（冪等）
   - Step3（Chunk）: `MyBatisCursorItemReader` が処理済みチャンクの読取件数を `ExecutionContext` に保存し、リスタート時はカーソルを再オープンしてその件数分スキップしてから再開する。`ORDER BY announcement_id, user_id` により毎回同じ順序でカーソルが得られることが前提（§4）
+- **Skip 上限の累計（Step3）**: Step3 は処理済みチャンクの続きから再開するため、Skip 件数を Step の実行ごとに数えると、
+  上限で異常終了した後のリスタートで件数が 0 に戻り、上限を超える不正レコードを取り込めてしまう（Issue #128）。
+  `CumulativeBusinessSkipPolicy` がコミット済みのチャンクで Skip した件数を Step の `ExecutionContext` に保存し、リスタートで
+  引き継いだ件数と今回の件数の合計を `skipLimit` と比べる。上限超過で失敗したチャンクはロールバックされるため、その中の
+  Skip は数えない（データ修正後のリスタートで、修正した行は通常どおり登録される）。前回の実行で Skip し、リスタートでは
+  Skip しなかった場合も警告終了（2）とする（architecture.md §5.3）
 - **冪等性**: `app.mail_send` の一意制約 `(announcement_id, user_id)` ＋ `ON CONFLICT DO NOTHING` により、リスタート・再実行いずれでも同一ユーザーへの二重登録は発生しない
 - **成功後の再処理**: 本ジョブは業務パラメータを持たず「未処理お知らせの有無」で処理対象が決まるため、成功済み `scheduledTime` の再実行はできない（架空の再実行禁止は正しい挙動）。次回の定期実行（15分後）が新たな `scheduledTime` で自動的に未処理分を処理する
 - **リスタートしない場合の自己回復**: Step1 が `処理中` の残骸（前回異常終了分）も対象に含めるため、リスタートせず次回の定期ポーリング実行に委ねても取りこぼしは発生しない（基本設計書 §5 運用設計）
@@ -160,5 +166,13 @@
   - Skip が `skipLimit`（既定10）を超えるとジョブが異常終了（終了コード1）すること
 - **冪等性・リラン**: 同一お知らせに対してジョブを再実行（または Step3 途中失敗からのリスタート）しても `app.mail_send` に重複行が登録されないこと
 - **リスタート時の警告判定（重要・回帰確認）**: Step2 で区域展開不能が発生し正常に完走した後、Step3 または Step4 を意図的に失敗させて同一 `scheduledTime` でリスタートし、最終的に完走した際の終了コードが **2（警告）のまま維持される**こと（Step2 が再実行されず `regionErrorCount` が Job レベル `ExecutionContext` 経由で引き継がれることの確認。設計レビューで判明した不具合の再発防止）
+- **Skip 上限の累計（Issue #128）**: Step3 のコミット済みチャンクで Skip した後、上限超過で失敗した実行を同一 `scheduledTime` で
+  リスタートした場合、前回の Skip 件数を引き継いで上限を判定し、累計が上限を超えればリスタートも異常終了（1）すること
 - **アプリケーションコンテキストの健全性**: 本ジョブ追加後も `SpringBootTest` で全ジョブ Config を含むコンテキストが正常に起動し、他サンプルジョブ（sample01〜09）が `loggingJobExecutionListener` を問題なく注入できること（Bean型衝突の再発防止）
 - **終了コード**: 正常時0、Skip発生または区域展開不能発生時2、システムエラー時1になること（複合発生時も2または1の優先順位が規約どおりであること）
+
+## 7. 変更履歴
+
+| 日付 | 版 | 内容 |
+|---|---|---|
+| 2026-12-16 | - | Issue #128: Step3 の Skip ポリシーを `CumulativeBusinessSkipPolicy` に変更し、Skip 上限をリスタートをまたいだ累計で判定する（§2・§5・§6）。基本設計書 1.3 版への追従 |

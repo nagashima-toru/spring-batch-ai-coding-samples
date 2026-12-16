@@ -25,7 +25,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.transaction.PlatformTransactionManager;
 
-import com.example.batch.core.exception.BusinessSkipPolicy;
+import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.execution.DuplicateRunPreventingJobExecutionListener;
 import com.example.batch.core.execution.JobParametersValidators;
 import com.example.batch.core.http.BatchHttpClient;
@@ -162,6 +162,8 @@ public class Sample05JobConfig {
             MyBatisBatchItemWriter<ApiUser> sample05UserWriter,
             LoggingStepExecutionListener loggingStepExecutionListener,
             SampleProperties properties) {
+        // 続きから再開する Step のため、Skip 上限をリスタートをまたいだ累計で判定する（architecture.md §5.2）
+        CumulativeBusinessSkipPolicy skipPolicy = new CumulativeBusinessSkipPolicy(properties.skipLimit());
         return new StepBuilder("sample05.01ImportStep", jobRepository)
                 .<ApiUserResponse, ApiUser>chunk(properties.chunkSize())
                 .reader(sample05UserReader)
@@ -169,7 +171,9 @@ public class Sample05JobConfig {
                 .writer(sample05UserWriter)
                 .transactionManager(transactionManager)
                 .faultTolerant()
-                .skipPolicy(new BusinessSkipPolicy(properties.skipLimit()))
+                .skipPolicy(skipPolicy)
+                .stream(skipPolicy)
+                .listener(skipPolicy)
                 .listener(new ApiUserReadCountListener(USER_READ_COUNTER_NAME))
                 .listener(loggingStepExecutionListener)
                 .build();
