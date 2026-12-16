@@ -87,6 +87,7 @@ java -jar batch-sample/target/batch-sample-*.jar \
 - ドキュメント・Javadoc・コミットメッセージは日本語。テストメソッド名は日本語（条件＿期待結果）
 - 終了コード: 0=正常 / 2=警告(Skip発生) / 1=異常（変更禁止。architecture.md §7）
 - スキーマ: `batch`=ジョブメタデータ / `app`=業務（SQL はスキーマ修飾必須）
+- null 安全: batch-core は `@NullMarked`。null を取りうる型に `org.jspecify.annotations.Nullable` を付ける（NullAway がビルドで検査。coding-standards.md §1.1）
 - ブランチ: GitHub Flow（main + feature、PR必須。テンプレートのチェック欄を埋める）
 
 <!-- ai-harness:begin v1 -->
