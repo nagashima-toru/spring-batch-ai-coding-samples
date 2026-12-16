@@ -6,6 +6,7 @@
 docs/tla/duplicate-run-prevention/MC_dup_any_safety.cfg	ok
 docs/tla/duplicate-run-prevention/MC_dup_older_safety.cfg	Invariant:MutualExclusion
 docs/tla/duplicate-run-prevention/MC_dup_noremed.cfg	Property:CanRunAgain
+docs/tla/duplicate-run-prevention/MC_dup_remed.cfg	ok
 docs/tla/duplicate-run-prevention/MC_dup_careless.cfg	Invariant:MutualExclusion
 docs/tla/restart-resume/MC_skip_perexec.cfg	Invariant:SkipLimitHolds
 docs/tla/restart-resume/MC_skip_cumulative.cfg	ok
