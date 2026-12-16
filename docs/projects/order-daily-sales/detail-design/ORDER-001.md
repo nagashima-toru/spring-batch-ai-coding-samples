@@ -357,7 +357,10 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
   - 確かめた性質: 対象日の明細が入力ファイルと一致する（DetailMatchesInput）、主キー違反が起きない（NoPkViolation）
   - 結果: 1.4 版以降の設計（MC_v14・MC_v14big）で違反なし。1.3 版（MC_v13・MC_v13pk）では Issue #74 の不具合が、
     二重起動防止が無い場合（MC_v14par）では明細の不一致が出る。1.4 版の正しさは二重起動防止が前提
-  - 是正手順（上の「プロセス強制終了後のリラン」）の正しさは `docs/tla/duplicate-run-prevention/` で確かめている
+  - 是正手順（上の「プロセス強制終了後のリラン」）の正しさは `docs/tla/duplicate-run-prevention/` で確かめている。
+    停止を確かめてから是正する構成（MC_dup_remed）では、強制終了の後もいつかまた本体を実行できる（CanRunAgain）が成り立ち、
+    是正手順だけを除いた構成（MC_dup_noremed）では CanRunAgain に違反する（残骸のせいで起動し直すたびに中止される）。
+    停止を確かめずに是正する構成（MC_dup_careless）では、2つの実行が同時に本体を実行する（MutualExclusion 違反）
   - 構成ごとの内容と、改訂前の設計書から書いたブラインド試験の仕様（`tla/blind/`）は `docs/tla/README.md` §4.3
 
 ## 6. batch-core の拡張（本案件で追加する基盤部品）
@@ -450,4 +453,4 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 | 2026-10-22 | 1.8 | Issue #76: `ValidatingItemProcessorBase#process` を final に戻した。§1 Bean 一覧の `orderDailySalesProcessor` の型を `ItemProcessor<OrderCsvRecord, OrderDetailWork>` にし、`@StepScope` の注記を直す |
 | 2026-12-16 | 1.9 | Issue #129: プロセス強制終了で `STARTED` のまま残った実行の扱いを追記（§3 #3a・§5 の是正手順。是正の前に ECS タスクの停止を確かめる（`STOPPED` または `MISSING`）、`ABANDONED` ではなく `FAILED` にする、Step 実行も直す、`MISSING` のときは動いているタスクの列挙も行う、残骸のせいで失敗した別の実行も古い順に1件ずつリスタートし、訂正実行済みの対象日の古い JobInstance は流し直さない、定時実行と重ねない）／システムテスト観点に残骸→是正→リスタートを追加／基本設計書 1.5 版への追従 |
 | 2026-12-16 | 1.10 | Issue #133: Step 4 の Skip/Retry に `ErrorRecordSkipListener` の `listener` 登録を追加／Step 3 のエラーファイル削除の理由に、同部品が Step の失敗時にロールバックしたチャンクの行を書かなくなった後も前の実行回でコミットした分が残ることを追記／§3 の Skip 上限超過の行で、失敗したチャンクの Skip 行はエラーファイルに書かず WARN ログで確かめることに改訂／基本設計書 1.6 版への追従 |
-| 2026-12-16 | 1.11 | TLA+ の仕様を設計に組み込む（architecture.md §6.4）: §5 に検証（TLA+）を追記（仕様の置き場所・確かめた性質・結果） |
+| 2026-12-16 | 1.11 | TLA+ の仕様を設計に組み込む（architecture.md §6.4）: §5 に検証（TLA+）を追記（仕様の置き場所・確かめた性質・結果）／是正手順の行に、是正あり（MC_dup_remed）で CanRunAgain が成り立ち、是正なし（MC_dup_noremed）で違反することを追記 |

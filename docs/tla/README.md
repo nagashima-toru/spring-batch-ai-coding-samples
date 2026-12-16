@@ -69,9 +69,14 @@ java -cp ../../../../target/tla/tla2tools-v1.7.4.jar tlc2.TLC -workers auto -dea
 |---|---|---|---|
 | MC_dup_any_safety | 今の実装（自分以外の実行中があれば中止） | 停止を確かめてから是正 | 違反なし（相互排他が成り立つ） |
 | MC_dup_older_safety | 自分より古い実行中があれば中止 | 停止を確かめてから是正 | MutualExclusion 違反（ID の採番順とコミット順が逆になると両方動く） |
-| MC_dup_noremed | 今の実装 | なし | CanRunAgain 違反（強制終了の残骸で以後ずっと起動できない） |
+| MC_dup_noremed | 今の実装 | なし | CanRunAgain 違反（強制終了の残骸が残り、起動し直すたびに中止されて本体を実行しないまま続く） |
+| MC_dup_remed | 今の実装 | 停止を確かめてから是正 | 違反なし（是正すれば再び本体を実行できる） |
 | MC_dup_careless | 今の実装 | 停止を確かめずに是正 | MutualExclusion 違反（動いている実行を FAILED にすると2つ動く） |
 
+MC_dup_noremed と MC_dup_remed は、是正手順の有無（`Remediation`）だけが違う。CanRunAgain（強制終了した実行がある状態に
+なったら、いつかまた本体を実行する）が、是正手順ありで成り立ち、なしで違反することから、違反の原因が是正手順の無いことだと分かる。
+起動し直し（`Relaunch`）は、スケジューラが前の起動が終わってから次を起こすことを表し、ほかのプロセスがすべて終わっている
+時だけ起こす（最初の起動同士の重なりは残す）。公平性と起動の上限の扱いは仕様の冒頭のコメントを参照。
 是正手順は Issue #129 で ORDER-001 の詳細設計書 §5 に書いた。
 
 ### 4.2 続きから再開する Chunk Step（[restart-resume/](restart-resume/)）
