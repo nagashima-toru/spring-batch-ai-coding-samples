@@ -13,7 +13,7 @@ description: 基本設計書を入力にジョブ単位の詳細設計書（Step
 |---|---|
 | 入力 | `docs/projects/{案件名}/basic-design.md`（対象ジョブIDの節） |
 | 参照 | `docs/architecture.md`、batch-core の基盤部品 Javadoc、類似サンプル（`batch-sample/`） |
-| 出力 | `docs/projects/{案件名}/detail-design/{ジョブID}.md`（テンプレート: `templates/detail-design-template.md`） |
+| 出力 | `docs/projects/{案件名}/detail-design/{ジョブID}.md`（テンプレート: `templates/detail-design-template.md`）。手順7の対象なら `docs/projects/{案件名}/tla/` の TLA+ 仕様と `docs/tla/expected-results.tsv` の行も |
 | 次工程 | `/review-design` でレビュー後、`/implementation` がこの成果物を入力とする |
 
 ## 進め方
@@ -26,6 +26,16 @@ description: 基本設計書を入力にジョブ単位の詳細設計書（Step
 4. **処理フロー**: Step 内の処理を入力→チェック→変換→出力の順に日本語で記述する
 5. **エラー処理設計**: エラー事象ごとに 分類（業務/システム）・動作（Skip/失敗）・出力先を表にする
 6. **SQL設計**: Mapper XML に書くSQLの方針（UPSERT・集計SQL・カーソル抽出）を記述する
+7. **リラン設計の検証（TLA+）**: ジョブが独自に状態を持つ場合（architecture.md §6.4 の「書く対象」）は、リラン設計を
+   TLA+ の仕様に書き、モデル検査で確かめる。読んで変換して書くだけで再開の作りを基盤部品に任せるジョブは対象外で、
+   その旨をリラン設計に1行書く
+   - 書き方・置き場所は `docs/tla/README.md`。既存の仕様（`docs/tla/`、`docs/projects/*/tla/`）を雛形にする
+   - 確かめる性質は architecture.md §6.4 のとおり（リスタートの結果が1回で完走した場合と同じ、異常を正常終了にしない、
+     運用手順で再び動ける）。落ちる時点には Step のコミットから `ExecutionContext` の保存までの間も含める
+   - 直した設計で違反が出ないことに加え、手順やルールを外したとき（是正手順を守らない、二重起動防止が無い等）に
+     違反が出ることも確かめ、その構成も残す
+   - 前提にした Spring Batch の挙動は、根拠（クラス・メソッド）を仕様のコメントに書く
+   - `bash scripts/tla-check.sh` が通ることを確かめ、リラン設計（テンプレート §5）から仕様・構成・結果を参照する
 
 ## 設計粒度の基準
 
@@ -39,3 +49,4 @@ description: 基本設計書を入力にジョブ単位の詳細設計書（Step
 - 基本設計と矛盾する設計（矛盾に気付いた場合は基本設計書の改訂を先に提案する）
 - 基盤部品にある機能の独自実装を前提とした設計
 - リスタート安全性の未考慮（Chunk Step の Reader は状態保存対応か、Processor は副作用なしか）
+- 手順7の対象なのに TLA+ の仕様で確かめないままのリラン設計（設計判断として省く場合は、理由をリラン設計に書き、レビューで合意する）

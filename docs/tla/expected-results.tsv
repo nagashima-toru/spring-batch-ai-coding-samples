@@ -1,0 +1,34 @@
+# TLA+ のモデルごとの期待する検査結果（scripts/tla-check.sh が読む）
+# 列: モデルの構成ファイル（リポジトリのルートからの相対パス） <TAB> 期待する結果
+# 期待する結果: ok（違反なし） / Invariant:<名前>（その不変条件の違反） / Property:<名前>（その時相論理の性質の違反）
+# 違反を期待するモデルは、直す前の設計や危険な運用手順で不具合が起きることを示すもの。
+# MC_*.cfg を足したら、この表にも1行足す（足していないとスクリプトが失敗する）
+docs/tla/duplicate-run-prevention/MC_dup_any_safety.cfg	ok
+docs/tla/duplicate-run-prevention/MC_dup_older_safety.cfg	Invariant:MutualExclusion
+docs/tla/duplicate-run-prevention/MC_dup_noremed.cfg	Property:CanRunAgain
+docs/tla/duplicate-run-prevention/MC_dup_careless.cfg	Invariant:MutualExclusion
+docs/tla/restart-resume/MC_skip_perexec.cfg	Invariant:SkipLimitHolds
+docs/tla/restart-resume/MC_skip_cumulative.cfg	ok
+docs/tla/restart-resume/MC_file_fix.cfg	ok
+docs/tla/restart-resume/MC_file_fix_keycheck.cfg	ok
+docs/tla/restart-resume/MC_file_delete.cfg	Invariant:NoLostSurvivor
+docs/tla/restart-resume/MC_file_delete_keycheck.cfg	ok
+docs/tla/restart-resume/MC_api_delete.cfg	ok
+docs/tla/restart-resume/MC_api_delete_insert.cfg	Invariant:NoLostSurvivor
+docs/tla/restart-resume/MC_api_delete_insert_keycheck.cfg	ok
+docs/tla/restart-resume/MC_ann.cfg	Invariant:NoLostSurvivor
+docs/tla/restart-resume/MC_ann_keycheck.cfg	ok
+docs/projects/order-daily-sales/tla/MC_v13.cfg	Invariant:DetailMatchesInput
+docs/projects/order-daily-sales/tla/MC_v13pk.cfg	Invariant:NoPkViolation
+docs/projects/order-daily-sales/tla/MC_v14.cfg	ok
+docs/projects/order-daily-sales/tla/MC_v14big.cfg	ok
+docs/projects/order-daily-sales/tla/MC_v14par.cfg	Invariant:DetailMatchesInput
+docs/projects/order-daily-sales/tla/blind/MC_A.cfg	Invariant:DetailCorrect
+docs/projects/order-daily-sales/tla/blind/MC_A_disc.cfg	ok
+docs/projects/order-daily-sales/tla/blind/MC_B.cfg	Invariant:SkipLimitRespected
+docs/projects/order-daily-sales/tla/blind/MC_C.cfg	ok
+docs/projects/order-daily-sales/tla/blind/MC_Cu.cfg	Invariant:DetailCorrect
+docs/projects/order-daily-sales/tla/blind/MC_L.cfg	Property:RestartRecovers
+docs/projects/order-daily-sales/tla/blind/MC_Ld.cfg	ok
+docs/projects/announcement-notification/tla/MC_region_current.cfg	Invariant:WarnIfRegionError
+docs/projects/announcement-notification/tla/MC_region_fix.cfg	ok
