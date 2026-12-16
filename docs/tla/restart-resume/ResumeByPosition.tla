@@ -10,7 +10,8 @@
 (* 抽象化: チャンクサイズ1（1件ごとにコミット）。不正な行は Skip。Skip 上限は *)
 (* 実行ごと（PR #132 前の BusinessSkipPolicy）か累計（PR #132 後の            *)
 (* CumulativeBusinessSkipPolicy）。失敗とリスタートの間に入力が変わりうる。  *)
-(*   fix    : 不正な行をその場で直す（行数は変わらない）                     *)
+(*   fix    : 不正な行をその場で直す（行数は変わらない。CheckKey の構成では *)
+(*            照合キーを保存した行を除く。FixableRows を参照）              *)
 (*   delete : 行が消える（ファイルの行を消す／API・抽出対象から外れる）       *)
 (*   insert : 行が増える（ファイルに行を足す／API・抽出対象に入る）           *)
 (* CountCheck は sample05 の件数突き合わせ（取得件数＝件数 API の件数）。      *)
@@ -218,13 +219,20 @@ Restart ==
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, lastKey,
                    importDone, dbJobEc, warned, checked, mutations>>
 
+\* 直しうる不正な行。CheckKey の構成では、照合キーを保存した行（lastKey。前回 Skip した不正行が再開位置にある場合）を
+\* 除く。実装（ResumeKeyCheckingItemReader）では、パースできない行のキーは行の内容のハッシュ、業務キーが空の行のキーは
+\* 決まった値なので、その行を直すとキーが変わり照合を通らない（方式設計書 §6.1）。このモデルはキーを行 ID で表し、
+\* 直してもキーが変わらないため、この変化を入れると実装では止まるリスタートが通ってしまう。そのため表していない
+\* （業務キーを持つ不正行ならキーは変わらないが、ここでは区別しない）
+FixableRows == IF CheckKey THEN (invalid \cap Range(src)) \ {lastKey} ELSE invalid \cap Range(src)
+
 \* 失敗とリスタートの間に入力が変わる
 Mutate ==
     /\ status = "failed"
     /\ mutations < MaxMutations
     /\ mutations' = mutations + 1
     /\ \/ /\ "fix" \in Mutations
-          /\ \E x \in invalid \cap Range(src) : invalid' = invalid \ {x}
+          /\ \E x \in FixableRows : invalid' = invalid \ {x}
           /\ UNCHANGED src
        \/ /\ "delete" \in Mutations
           /\ \E i \in 1..Len(src) : src' = Remove(src, i)
@@ -248,7 +256,8 @@ SkipLimitHolds == status = "completed" => Cardinality(skipped) <= Limit
 NoLostSurvivor ==
     status = "completed" =>
         \A x \in Range(src) \cap Range(Input0) : x \in written \cup skipped
-\* 行をその場で直すだけ（行数・キーは変わらない）なら、キーの照合で止めない
+\* 照合キーを保存した行（再開位置の行）以外の不正な行をその場で直すだけ（行数・キーは変わらない）なら、キーの照合で止めない
+\* （照合キーを保存した行そのものを直す変化は CheckKey の構成では表していない。FixableRows を参照）
 NoFalseReject == status # "resumeNG"
 
 \* 終了コード 0（警告でない正常終了）で終わった時、Skip してエラーレコードファイルへ退避した行が無い（Issue #138）

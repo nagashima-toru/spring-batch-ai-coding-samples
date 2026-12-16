@@ -102,7 +102,7 @@ MC_skip_cumulative・MC_skip_warn・MC_count_read_window・MC_count_api_window�
 | MC_api_delete | sample05 | API 側で1件消える（Issue #135 の前） | 違反なし（件数の突き合わせで異常終了し、気づける） |
 | MC_api_delete_insert | sample05 | 前で1件消え、後ろに1件増える（Issue #135 の前） | NoLostSurvivor 違反（件数が合い、取りこぼして正常終了） |
 | MC_ann | ANNOUNCE-001 Step3 | 通知対象が減る（Issue #135 の前） | NoLostSurvivor 違反 |
-| MC_*_keycheck | 上の4つ | 再開位置のキーを照合する（`ResumeKeyCheckingItemReader`） | 違反なし。MC_file_fix_keycheck では、正当なリスタートを止めないこと（NoFalseReject）も確かめる |
+| MC_*_keycheck | 上の4つ | 再開位置のキーを照合する（`ResumeKeyCheckingItemReader`） | 違反なし。MC_file_fix_keycheck では、再開位置の行以外の不正行をその場で直すリスタートを止めないこと（NoFalseReject）も確かめる。再開位置の行そのもの（前回 Skip した不正行）を直す変化は表していない（実装ではキーが変わり照合を通らない。方式設計書 §6.1） |
 | MC_skip_warn | 4ジョブとも | 今の実装（累計を Step の終了時に Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれと今回の実行の Skip 件数から警告を決める）。Skip した Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる（Issue #138、未修正） | WarnIfSkipped 違反（Skip した行がエラーレコードファイルにあるのに、リスタートで終了コード0） |
 | MC_count_read_window | sample05 | 取込 Step の完了の記録の後、取得件数を Job の `ExecutionContext` に保存する前に落ちる（Issue #139、未修正） | NoFalseCountNG 違反（取込 Step の件数は件数 API と合っているのに、リスタートの突き合わせで異常終了する） |
 | MC_count_api_window | sample05 | 件数 Step の完了の記録の後、件数 API の件数を Job の `ExecutionContext` に保存する前に落ちる（Issue #139、未修正） | CountCheckNotSkipped 違反（リスタートで件数の突き合わせが飛ばされ、正常終了する） |
