@@ -92,7 +92,7 @@ Configクラス名（いずれも無番号）と内部不整合になると指�
 
 | IF-ID | ファイル名 | 形式 | 文字コード | 方向 | レイアウト |
 |---|---|---|---|---|---|
-| IF-ANNOUNCE-E01 | announce_error.txt（errorFile パラメータで指定） | テキスト（1行1レコード、改行コード LF） | UTF-8 | 出力 | 基盤部品 `ErrorRecordSkipListener` の標準形式（元レコード＋エラー理由） |
+| IF-ANNOUNCE-E01 | announce_error.txt（errorFile パラメータで指定） | テキスト（1行1レコード、改行コード LF） | UTF-8 | 出力 | 基盤部品 `ErrorRecordSkipListener` の標準形式（元レコード＋エラー理由）。コミットしたチャンクで Skip した行だけを追記で書く（ロールバックしたチャンクの行は書かない。architecture.md §5.2） |
 
 エラーレコードの元レコード部: `お知らせID, ユーザーID, メールアドレス`（個人情報のため氏名・住所は出力しない）
 
@@ -208,3 +208,4 @@ Configクラス名（いずれも無番号）と内部不整合になると指�
 | 2026-07-15 | 1.1 | 設計レビュー指摘反映（JDBC ジョブリポジトリ前提の明記、エラー処理の表形式化、メールアドレス未設定を Skip から抽出時除外へ変更、改行コード LF 明記、zip_code_master へ prefecture_code 列追加、Reader の ORDER BY 必須化、起動間隔を跨ぐ場合の運用追記、実装配置の明記） |
 | 2026-08-08 | 1.2 | コードレビュー指摘反映: 実装パッケージ名を `job10_announcement_notify` → `job_announcement_notify` へ修正（詳細設計書・実装コードとの不一致を解消。基本設計書側の更新漏れだった） |
 | 2026-12-16 | 1.3 | Issue #128: Skip 上限をリスタートをまたいだ累計で判定することをエラー処理の表に明記（architecture.md §5.2 の改訂に追従） |
+| 2026-12-16 | 1.4 | Issue #133: IF-ANNOUNCE-E01 に、エラーファイルへはコミットしたチャンクで Skip した行だけを書くことを明記（architecture.md §5.2 の改訂に追従） |

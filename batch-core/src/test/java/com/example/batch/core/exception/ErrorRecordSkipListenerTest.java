@@ -1,7 +1,9 @@
 package com.example.batch.core.exception;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -14,6 +16,12 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
+import org.springframework.batch.infrastructure.support.transaction.ResourcelessTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class ErrorRecordSkipListenerTest {
 
@@ -153,5 +161,120 @@ class ErrorRecordSkipListenerTest {
         listener.onSkipInWrite("R2", new BusinessException("重複"));
 
         assertThat(Files.readAllLines(errorFile)).hasSize(2);
+    }
+
+    // --- チャンクのトランザクションとの関係（Issue #133） ---
+
+    @Test
+    void 加工時Skipの場合＿コミットまで書かずコミット時に書く() throws Exception {
+        Path errorFile = tempDir.resolve("skipped.txt");
+        var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
+
+        new TransactionTemplate(new ResourcelessTransactionManager()).executeWithoutResult(status -> {
+            listener.onSkipInProcess("A001", new BusinessException("不正1"));
+            listener.onSkipInRead(new FlatFileParseException("パース失敗", "bad,line"));
+            assertThat(errorFile).doesNotExist();
+        });
+
+        assertThat(Files.readAllLines(errorFile)).containsExactly("A001\t不正1", "bad,line\tパース失敗");
+        assertThat(TransactionSynchronizationManager.getResource(listener)).isNull();
+    }
+
+    @Test
+    void チャンクがロールバックした場合＿Skipした行を書かない() {
+        Path errorFile = tempDir.resolve("skipped.txt");
+        var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
+        var tx = new TransactionTemplate(new ResourcelessTransactionManager());
+
+        List<String> logs = captureLogs(() -> assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            listener.onSkipInProcess("A001", new BusinessException("不正1"));
+            listener.onSkipInRead(new FlatFileParseException("パース失敗", "bad,line"));
+            throw new IllegalStateException("Skip 上限を超えた");
+        })).isInstanceOf(IllegalStateException.class));
+
+        assertThat(errorFile).doesNotExist();
+        assertThat(logs).last().asString().contains("書きませんでした").contains("2 件");
+        assertThat(TransactionSynchronizationManager.getResource(listener)).isNull();
+    }
+
+    @Test
+    void ロールバックしたチャンクの後のチャンクがコミットした場合＿後のチャンクの行だけを書く() throws Exception {
+        Path errorFile = tempDir.resolve("skipped.txt");
+        var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
+        var tx = new TransactionTemplate(new ResourcelessTransactionManager());
+
+        tx.executeWithoutResult(status -> {
+            listener.onSkipInProcess("A001", new BusinessException("不正1"));
+            status.setRollbackOnly();
+        });
+        tx.executeWithoutResult(status -> listener.onSkipInProcess("A002", new BusinessException("不正2")));
+        tx.executeWithoutResult(status -> listener.onSkipInProcess("A003", new BusinessException("不正3")));
+
+        assertThat(Files.readAllLines(errorFile)).containsExactly("A002\t不正2", "A003\t不正3");
+    }
+
+    @Test
+    void 書込時Skipの場合＿その行のトランザクションがロールバックしても書く() throws Exception {
+        Path errorFile = tempDir.resolve("skipped.txt");
+        var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
+
+        new TransactionTemplate(new ResourcelessTransactionManager()).executeWithoutResult(status -> {
+            listener.onSkipInWrite("R1", new BusinessException("重複"));
+            status.setRollbackOnly();
+        });
+
+        assertThat(Files.readAllLines(errorFile)).containsExactly("R1\t重複");
+    }
+
+    @Test
+    void コミット時にファイルへ書けない場合＿例外にしてチャンクをロールバックさせる() throws Exception {
+        Path errorFile = tempDir.resolve("dir");
+        Files.createDirectories(errorFile);
+        var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
+        var tx = new TransactionTemplate(new ResourcelessTransactionManager());
+
+        assertThatThrownBy(() -> tx.executeWithoutResult(
+                status -> listener.onSkipInProcess("A001", new BusinessException("不正1"))))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessageContaining("エラーレコードファイルの書込に失敗しました");
+        assertThat(TransactionSynchronizationManager.getResource(listener)).isNull();
+    }
+
+    @Test
+    void ファイルへ書いた後でコミットが失敗した場合＿書いた行が残ることをログに出す() throws Exception {
+        Path errorFile = tempDir.resolve("skipped.txt");
+        var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
+        var failingCommit = new ResourcelessTransactionManager() {
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+                throw new TransactionSystemException("コミット失敗");
+            }
+        };
+
+        List<String> logs = captureLogs(() -> assertThatThrownBy(() -> new TransactionTemplate(failingCommit)
+                .executeWithoutResult(status -> listener.onSkipInProcess("A001", new BusinessException("不正1"))))
+                .isInstanceOf(TransactionSystemException.class));
+
+        assertThat(Files.readAllLines(errorFile)).containsExactly("A001\t不正1");
+        assertThat(logs).last().asString().contains("コミットが失敗しました").contains("1 件");
+    }
+
+    @Test
+    void トランザクションを中断して再開した場合＿ためた行を中断中は外し再開で戻す() throws Exception {
+        Path errorFile = tempDir.resolve("skipped.txt");
+        var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
+
+        new TransactionTemplate(new ResourcelessTransactionManager()).executeWithoutResult(status -> {
+            listener.onSkipInProcess("A001", new BusinessException("不正1"));
+            Object pending = TransactionSynchronizationManager.getResource(listener);
+            var synchronizations = TransactionSynchronizationManager.getSynchronizations();
+
+            synchronizations.forEach(TransactionSynchronization::suspend);
+            assertThat(TransactionSynchronizationManager.getResource(listener)).isNull();
+            synchronizations.forEach(TransactionSynchronization::resume);
+            assertThat(TransactionSynchronizationManager.getResource(listener)).isSameAs(pending);
+        });
+
+        assertThat(Files.readAllLines(errorFile)).containsExactly("A001\t不正1");
     }
 }

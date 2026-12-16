@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ANNOUNCE-001 / announcementNotifyJob |
-| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.3 版） |
+| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.4 版） |
 | ステータス | レビュー済み（2026-08-09 設計レビュー・コードレビュー指摘反映済み） |
 
 ## 1. ジョブ構成
@@ -176,3 +176,4 @@
 | 日付 | 版 | 内容 |
 |---|---|---|
 | 2026-12-16 | - | Issue #128: Step3 の Skip ポリシーを `CumulativeBusinessSkipPolicy` に変更し、Skip 上限をリスタートをまたいだ累計で判定する（§2・§5・§6）。基本設計書 1.3 版への追従 |
+| 2026-12-16 | - | Issue #133: 基本設計書 1.4 版への追従（エラーレコードファイルへはコミットしたチャンクの行だけを書く。基盤部品の変更で、本ジョブの設計・実装の変更なし） |

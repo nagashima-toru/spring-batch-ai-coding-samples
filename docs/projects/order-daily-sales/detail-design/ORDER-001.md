@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ORDER-001 / `orderDailySalesJob` |
-| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.5 版。1.5 の追記は承認待ち） |
-| ステータス | レビュー済み（1.9 の追記は設計レビュー済み・承認待ち） |
+| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.6 版。1.5・1.6 の追記は承認待ち） |
+| ステータス | レビュー済み（1.9 の追記は設計レビュー済み・承認待ち。1.10 の追記は承認待ち） |
 
 ## 1. ジョブ構成
 
@@ -147,7 +147,8 @@
 #### 処理フロー
 
 1. エラーファイル（`runParameters.errorFile()`）があれば削除する（`Files.deleteIfExists`）。リスタートで取込を
-   やり直す時に、前の実行回の Skip 行が残って重複しないようにするため（基盤部品 `ErrorRecordSkipListener` は追記で書く）。
+   やり直す時に、前の実行回の Skip 行が残って重複しないようにするため（基盤部品 `ErrorRecordSkipListener` は追記で書く。
+   ロールバックしたチャンクの行は書かないが、前の実行回でコミットしたチャンクの行は残る）。
    削除に失敗した場合（`IOException`）は `SystemException`（メッセージにパスを含める）に包んで送出し、Step は失敗する
 2. `TRUNCATE TABLE app.order_detail_work` を実行する（Tasklet の Tx 内。PostgreSQL の TRUNCATE はトランザクショナル）
 3. INFO ログ「受注明細ワークを初期化しました: errorFile={} 削除={}」を出力する（削除＝ファイルがあって削除したか）
@@ -441,3 +442,4 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 | 2026-10-21 | 1.7 | Issue #92: inputFile・errorFile がパスに変換できることを起動前に検証する（遅延解決で例外が入れ子にならないようにする）／Holder に引数なしコンストラクタが要らない理由（Objenesis）を明記／結合テストのログ回数の検証方法を明記 |
 | 2026-10-22 | 1.8 | Issue #76: `ValidatingItemProcessorBase#process` を final に戻した。§1 Bean 一覧の `orderDailySalesProcessor` の型を `ItemProcessor<OrderCsvRecord, OrderDetailWork>` にし、`@StepScope` の注記を直す |
 | 2026-12-16 | 1.9 | Issue #129: プロセス強制終了で `STARTED` のまま残った実行の扱いを追記（§3 #3a・§5 の是正手順。是正の前に ECS タスクの停止を確かめる（`STOPPED` または `MISSING`）、`ABANDONED` ではなく `FAILED` にする、Step 実行も直す、`MISSING` のときは動いているタスクの列挙も行う、残骸のせいで失敗した別の実行も古い順に1件ずつリスタートし、訂正実行済みの対象日の古い JobInstance は流し直さない、定時実行と重ねない）／システムテスト観点に残骸→是正→リスタートを追加／基本設計書 1.5 版への追従 |
+| 2026-12-16 | 1.10 | Issue #133: Step 3 のエラーファイル削除の理由に、`ErrorRecordSkipListener` がロールバックしたチャンクの行を書かなくなった後も前の実行回でコミットした分が残ることを追記（処理は変更なし）／基本設計書 1.6 版への追従 |

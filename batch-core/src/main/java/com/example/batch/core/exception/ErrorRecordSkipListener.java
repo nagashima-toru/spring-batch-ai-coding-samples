@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
@@ -14,6 +16,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.listener.SkipListener;
 import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Skip されたレコードをエラーレコードファイルへ退避する共通リスナー。
@@ -38,6 +42,16 @@ import org.springframework.batch.infrastructure.item.file.FlatFileParseException
  * <p>読取時 Skip（パースエラー）は例外から元の行文字列を取得して出力する。
  * WARN ログにはレコードの内容を出さず、原因（{@code BusinessException} ならメッセージ、それ以外は例外のクラス名）だけを出す。
  * 読込時のパースエラーなら行番号も出す（レコードの内容はエラーレコードファイルにだけ残る）。</p>
+ *
+ * <p><b>書くタイミング:</b> 読取・加工時の Skip は、チャンクのトランザクションの間ためておき、コミットの直前
+ * （{@link TransactionSynchronization#beforeCommit(boolean)}）にまとめて追記する。チャンクがロールバックした場合
+ * （Skip 上限の超過など）は、ためた行を捨てる。ロールバックしたチャンクの行は取り込まれておらず、リスタートで
+ * 読み直されるため（Issue #133）。ファイルへの書込に失敗した場合は例外でチャンクをロールバックさせ、退避できなかった
+ * 行を取りこぼさない。ファイルへ書いた後で DB のコミット自体が失敗した場合に限り、行が残りうる。</p>
+ *
+ * <p>書込時の Skip は Skip の時点で追記する。Spring Batch は書込の失敗後に1件ずつ書き直し（スキャン）、失敗した
+ * 行のトランザクションをロールバックしてから Skip を確定させるため、ためると捨てられてしまう。また、
+ * トランザクションの同期が無い呼出し（単体テストなど）でも Skip の時点で追記する。</p>
  *
  * <p><b>拡張ポイント:</b> 出力形式はフォーマッタ関数で調整する。出力先をファイル以外
  * （DB等）にしたい場合は {@link SkipListener} を直接実装した別クラスを作成する。</p>
@@ -79,17 +93,40 @@ public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
         String record = t instanceof FlatFileParseException parseError ? parseError.getInput() : "(読取失敗)";
         String reason = t instanceof FlatFileParseException parseError
                 ? readReason(parseError) : "cause=" + describe(t);
-        writeErrorRecord(record, t, reason);
+        writeOnCommit(errorLine(record, t), reason);
     }
 
     @Override
     public void onSkipInProcess(T item, Throwable t) {
-        writeErrorRecord(inputFormatter.apply(item), t, "cause=" + describe(t));
+        writeOnCommit(errorLine(inputFormatter.apply(item), t), "cause=" + describe(t));
     }
 
     @Override
     public void onSkipInWrite(S item, Throwable t) {
-        writeErrorRecord(outputFormatter.apply(item), t, "cause=" + describe(t));
+        // スキャン中の書込 Skip は、その行のトランザクションをロールバックしてから確定するため、ためずにすぐ書く
+        log.warn("レコードをSkipしました。エラーレコードファイルへ退避します: file={} reason={}",
+                errorFile, "cause=" + describe(t));
+        append(List.of(errorLine(outputFormatter.apply(item), t)));
+    }
+
+    /**
+     * チャンクのトランザクションがあれば、コミットの直前に書くようためる。無ければすぐ書く。
+     */
+    private void writeOnCommit(String line, String logReason) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            log.warn("レコードをSkipしました。エラーレコードファイルへ退避します: file={} reason={}", errorFile, logReason);
+            append(List.of(line));
+            return;
+        }
+        log.warn("レコードをSkipしました。チャンクのコミット時にエラーレコードファイルへ退避します: file={} reason={}",
+                errorFile, logReason);
+        PendingLines pending = (PendingLines) TransactionSynchronizationManager.getResource(this);
+        if (pending == null) {
+            pending = new PendingLines();
+            TransactionSynchronizationManager.bindResource(this, pending);
+            TransactionSynchronizationManager.registerSynchronization(new FlushOnCommit(pending));
+        }
+        pending.lines.add(line);
     }
 
     /** ログ用の理由（行の内容を含まない）。 */
@@ -110,17 +147,71 @@ public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
         return String.valueOf(message).replace('\r', ' ').replace('\n', ' ').replace('\t', ' ');
     }
 
-    private synchronized void writeErrorRecord(String record, Throwable t, String logReason) {
-        log.warn("レコードをSkipしました。エラーレコードファイルへ退避します: file={} reason={}", errorFile, logReason);
+    /** エラーレコードファイルの1行（改行を含む）。 */
+    private static String errorLine(String record, Throwable t) {
+        return record + "\t" + singleLine(t.getMessage()) + System.lineSeparator();
+    }
+
+    /** 行をまとめて追記する（1回の書込で書く）。 */
+    private synchronized void append(List<String> lines) {
         try {
             Path parentDir = errorFile.getParent();
             if (parentDir != null) {
                 Files.createDirectories(parentDir);
             }
-            Files.writeString(errorFile, record + "\t" + singleLine(t.getMessage()) + System.lineSeparator(), charset,
+            Files.writeString(errorFile, String.join("", lines), charset,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             throw new UncheckedIOException("エラーレコードファイルの書込に失敗しました: " + errorFile, e);
+        }
+    }
+
+    /** 1つのトランザクションの間にためた行。 */
+    private static final class PendingLines {
+        private final List<String> lines = new ArrayList<>();
+        private boolean written;
+    }
+
+    /** コミットの直前にためた行を書き、トランザクションの終了時に後始末する。 */
+    private final class FlushOnCommit implements TransactionSynchronization {
+
+        private final PendingLines pending;
+
+        FlushOnCommit(PendingLines pending) {
+            this.pending = pending;
+        }
+
+        @Override
+        public void suspend() {
+            TransactionSynchronizationManager.unbindResourceIfPossible(ErrorRecordSkipListener.this);
+        }
+
+        @Override
+        public void resume() {
+            TransactionSynchronizationManager.bindResource(ErrorRecordSkipListener.this, pending);
+        }
+
+        @Override
+        public void beforeCommit(boolean readOnly) {
+            if (!pending.lines.isEmpty()) {
+                append(pending.lines);
+                pending.written = true;
+            }
+        }
+
+        @Override
+        public void afterCompletion(int status) {
+            TransactionSynchronizationManager.unbindResourceIfPossible(ErrorRecordSkipListener.this);
+            if (status != STATUS_COMMITTED && !pending.lines.isEmpty()) {
+                if (pending.written) {
+                    log.warn("エラーレコードファイルへ書いた後でチャンクのコミットが失敗しました。"
+                            + "取り込まれていない {} 件がファイルに残っています: file={}", pending.lines.size(), errorFile);
+                } else {
+                    log.warn("チャンクがロールバックしたため、Skip した {} 件をエラーレコードファイルへ書きませんでした: file={}",
+                            pending.lines.size(), errorFile);
+                }
+            }
+            pending.lines.clear();
         }
     }
 }
