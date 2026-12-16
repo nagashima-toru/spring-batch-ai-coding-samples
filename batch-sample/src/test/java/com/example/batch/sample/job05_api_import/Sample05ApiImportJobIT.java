@@ -36,6 +36,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import com.example.batch.core.exception.BusinessException;
 import com.example.batch.core.exception.RetryableSystemException;
 import com.example.batch.core.execution.BatchExitCodes;
+import com.example.batch.core.item.ResumeKeyCheckingItemReader;
 import com.example.batch.sample.AbstractJobIT;
 import com.sun.net.httpserver.HttpServer;
 
@@ -313,7 +314,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
     @Test
     void 最後のチャンクのコミット後に停止した場合_リスタートで取得件数がコミット済みの件数のまま件数の突き合わせが通る() throws Exception {
         // チャンク2（U004・U005と終端のnull）を読み終えた後、その書込みの中で停止要求を出す。
-        // チャンク2のコミット後に停止が検知され、委譲先Readerの読込位置は終端のnullを含む6になる（Issue #81の条件）。
+        // チャンク2のコミット後に停止が検知される（Issue #81の条件）。保存される再開位置は終端のnullを含めず、
+        // 最後に読めたU005の位置5になる（Issue #135。リスタートではU005のIDを照合してから続きを読む）。
         // 停止要求を読込中（スタブの別スレッド）に出すと、JobOperator#stop が Step スコープの Reader を閉じて
         // 読込位置が0に戻る（同じスレッドから出しても同じ）。JobOperator#stop が行う実行中の Step への停止要求
         // （StepExecution#setTerminateOnly）だけを、Step と同じスレッドの書込みの中で出す
@@ -335,8 +337,9 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         StepExecution stoppedImport = findStep(stopped, "sample05.01ImportStep");
         assertThat(stoppedImport.getStatus()).isEqualTo(BatchStatus.STOPPED);
         assertThat(stoppedImport.getWriteCount()).isEqualTo(5);
-        assertThat(stoppedImport.getExecutionContext().getInt(Sample05JobConfig.USER_READER_NAME + ".read.count"))
-                .isEqualTo(6);
+        assertThat(stoppedImport.getExecutionContext()
+                .getInt(ResumeKeyCheckingItemReader.positionKey(Sample05JobConfig.USER_RESUME_NAME)))
+                .isEqualTo(5);
         assertThat(stopped.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
 
         JobExecution restarted = jobOperator.restart(stopped);

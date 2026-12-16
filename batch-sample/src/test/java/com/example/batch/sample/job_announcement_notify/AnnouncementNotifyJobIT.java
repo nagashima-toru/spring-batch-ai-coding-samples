@@ -15,6 +15,7 @@ import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 
@@ -26,13 +27,16 @@ import com.example.batch.sample.AbstractJobIT;
  *
  * <p>詳細設計書 §6 のテスト観点メモに基づく。特に重要な回帰観点は
  * 「Step2 で区域展開不能が発生した後に Step3 が失敗し、リスタートで完走した場合でも
- * 警告終了（COMPLETED_WITH_WARNING）が維持されること」（Job レベル ExecutionContext による
- * 警告集計の実機検証。設計レビューで検出した不具合の再発防止）。</p>
+ * 警告終了（COMPLETED_WITH_WARNING）が維持されること」（完了済みの Step2 の ExecutionContext による
+ * 警告集計の実機検証。設計レビューで検出した不具合と Issue #136 の再発防止）。</p>
  */
 class AnnouncementNotifyJobIT extends AbstractJobIT {
 
     @Autowired
     private JobOperator jobOperator;
+
+    @Autowired
+    private JobRepository jobRepository;
 
     @Autowired
     @Qualifier("announcementNotifyJob")
@@ -226,7 +230,12 @@ class AnnouncementNotifyJobIT extends AbstractJobIT {
         jdbcTemplate.update(
                 "UPDATE app.app_user SET email = user_id || '@example.com' WHERE email LIKE 'bad-mail-%'");
 
-        // 2回目: リスタート。Step2 は再実行されないが、Job レベル ExecutionContext に引き継がれた
+        // Step2 の完了後、Job の ExecutionContext を保存する前にプロセスが落ちた状態を作る
+        // （Job の ExecutionContext に件数が残っていない。Issue #136）
+        failed.getExecutionContext().remove("regionErrorCount");
+        jobRepository.updateExecutionContext(failed);
+
+        // 2回目: リスタート。Step2 は再実行されないが、完了済みの Step2 の ExecutionContext に残った
         // 区域エラー件数により警告終了(2)が維持されること（詳細設計書 §5 の回帰観点）
         JobExecution restarted = jobOperator.restart(failed);
 

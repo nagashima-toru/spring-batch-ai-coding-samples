@@ -10,6 +10,8 @@
 - パースエラー行の Skip・エラーレコード退避（不正行があっても処理継続）
   - Skip 上限はリスタートをまたいだ累計で判定する（`CumulativeBusinessSkipPolicy`。Issue #128。architecture.md §5.2）
 - ゼロ埋め数字文字列 → 数値変換（Processor での業務変換）
+- リスタートでは再開位置の行の商品コードを照合する（`ResumeKeyCheckingItemReader`。パースできない行は行の内容で照合する）。
+  処理済みの行を消す・前に行を足すと異常終了する（Issue #135。architecture.md §6.1）
 
 ## レイアウト定義（バイト数）
 

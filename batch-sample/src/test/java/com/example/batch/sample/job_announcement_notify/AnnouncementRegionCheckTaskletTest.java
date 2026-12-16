@@ -26,41 +26,41 @@ class AnnouncementRegionCheckTaskletTest {
         return new ChunkContext(new StepContext(stepExecution));
     }
 
+    private int savedCount(ChunkContext chunkContext) {
+        return chunkContext.getStepContext().getStepExecution().getExecutionContext()
+                .getInt(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT, -1);
+    }
+
     @Test
-    void 展開不能なお知らせが0件ならJobレベルExecutionContextは0のまま正常終了する() throws Exception {
+    void 展開不能なお知らせが0件ならStepのExecutionContextに0を記録して正常終了する() throws Exception {
         when(announcementMapper.markRegionUnresolved()).thenReturn(0);
         ChunkContext chunkContext = chunkContext();
 
         RepeatStatus result = tasklet.execute(null, chunkContext);
 
         assertThat(result).isEqualTo(RepeatStatus.FINISHED);
-        assertThat(chunkContext.getStepContext().getStepExecution().getJobExecution().getExecutionContext()
-                .getInt(AnnouncementRegionCheckTasklet.JOB_CONTEXT_KEY_REGION_ERROR_COUNT, 0)).isZero();
+        assertThat(savedCount(chunkContext)).isZero();
     }
 
     @Test
-    void 展開不能なお知らせがある場合はJobレベルExecutionContextへ件数を記録する() throws Exception {
+    void 展開不能なお知らせがある場合はStepのExecutionContextへ件数を記録する() throws Exception {
+        when(announcementMapper.markRegionUnresolved()).thenReturn(3);
+        ChunkContext chunkContext = chunkContext();
+
+        tasklet.execute(null, chunkContext);
+
+        assertThat(savedCount(chunkContext)).isEqualTo(3);
+    }
+
+    @Test
+    void 件数はJobのExecutionContextには記録しない() throws Exception {
+        // Job の ExecutionContext は Step の後に別に保存され、その間に落ちると件数が失われる（Issue #136）
         when(announcementMapper.markRegionUnresolved()).thenReturn(3);
         ChunkContext chunkContext = chunkContext();
 
         tasklet.execute(null, chunkContext);
 
         assertThat(chunkContext.getStepContext().getStepExecution().getJobExecution().getExecutionContext()
-                .getInt(AnnouncementRegionCheckTasklet.JOB_CONTEXT_KEY_REGION_ERROR_COUNT, 0)).isEqualTo(3);
-    }
-
-    @Test
-    void リスタートで前回実行分の件数が引き継がれている場合は今回の件数を加算する() throws Exception {
-        // Job レベル ExecutionContext はリスタート時に前回実行分から引き継がれる想定（詳細設計書 §5）。
-        // Step2 自体が再実行されない restart でも警告判定が失われないことの回帰確認。
-        when(announcementMapper.markRegionUnresolved()).thenReturn(2);
-        ChunkContext chunkContext = chunkContext();
-        chunkContext.getStepContext().getStepExecution().getJobExecution().getExecutionContext()
-                .putInt(AnnouncementRegionCheckTasklet.JOB_CONTEXT_KEY_REGION_ERROR_COUNT, 1);
-
-        tasklet.execute(null, chunkContext);
-
-        assertThat(chunkContext.getStepContext().getStepExecution().getJobExecution().getExecutionContext()
-                .getInt(AnnouncementRegionCheckTasklet.JOB_CONTEXT_KEY_REGION_ERROR_COUNT, 0)).isEqualTo(3);
+                .containsKey(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT)).isFalse();
     }
 }

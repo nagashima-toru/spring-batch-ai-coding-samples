@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ANNOUNCE-001 / announcementNotifyJob |
-| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.4 版） |
+| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.5 版） |
 | ステータス | レビュー済み（2026-08-09 設計レビュー・コードレビュー指摘反映済み） |
 
 ## 1. ジョブ構成
@@ -53,7 +53,7 @@
 #### 処理フロー
 
 1. `AnnouncementMapper#markRegionUnresolved` を実行し、`status='1'` のお知らせのうち、通知区域（`app.announcement_region`）が `app.zip_code_master` で1件も郵便番号に展開できないものを `status='9'` へ一括更新する（更新件数を戻り値で受け取る）
-2. 更新件数を **Job レベルの `ExecutionContext`**（`chunkContext.getStepContext().getStepExecution().getJobExecution().getExecutionContext()`）へキー `regionErrorCount`（int、加算方式）として記録する。Step レベルの `ExecutionContext` ではなく Job レベルに保持する理由は §3・§5 のリラン設計を参照
+2. 更新件数を **Step2 自身の `ExecutionContext`**（`chunkContext.getStepContext().getStepExecution().getExecutionContext()`）へキー `regionErrorCount`（int）として記録する。Step の `ExecutionContext` は Step2 の更新と同じトランザクションで保存されるため、記録が失われない。Job レベルに保持しない理由は §5 のリラン設計を参照（Issue #136）
 3. 更新件数を INFO（0件）または WARN（1件以上）ログ出力する
 
 #### 入力チェック仕様
@@ -64,7 +64,7 @@
 
 | 構成要素 | 実装 | 使用する基盤部品 |
 |---|---|---|
-| Reader | `notifyTargetReader`（`MyBatisCursorItemReader<NotifyCandidate>`、queryId=`NotifyTargetMapper.selectNotifyTargets`） | `MyBatisCursorItemReader`（カーソルフェッチ。§9.2。job03 と同様の構成） |
+| Reader | `notifyTargetReader`（`MyBatisCursorItemReader<NotifyCandidate>`、queryId=`NotifyTargetMapper.selectNotifyTargets`、`saveState(false)`）を `ResumeKeyCheckingItemReader`（名前 `notifyTargetResume`、照合キー `announcementId + ":" + userId`）で包む。Bean の型は `ItemStreamReader<NotifyCandidate>` | `MyBatisCursorItemReader`（カーソルフェッチ。§9.2。job03 と同様の構成）、`ResumeKeyCheckingItemReader`（再開位置の照合。architecture.md §6.1） |
 | Processor | `NotifyCandidateItemProcessor`（新規、`ValidatingItemProcessorBase<NotifyCandidate, MailSend>` を継承） | `ValidatingItemProcessorBase` |
 | Writer | `announcementNotifyMailWriter`（`MyBatisBatchItemWriter<MailSend>`、statementId=`MailSendMapper.insert`、`assertUpdates(false)`） | `MyBatisBatchItemWriter`（ON CONFLICT DO NOTHING により更新件数0が正常発生するため job01 と同様 `assertUpdates(false)`） |
 | Skip/Retry | `CumulativeBusinessSkipPolicy(properties.skipLimit())`（`skipPolicy`・`stream`・`listener` に登録。Step3 は続きから再開するため、Skip 上限をリスタートをまたいだ累計で判定する。§5） ／ `ErrorRecordSkipListener<NotifyCandidate, MailSend>`（`skipListener`・`listener` に登録。Skip 行をコミット時に書くため。architecture.md §5.2） | `CumulativeBusinessSkipPolicy`、`ErrorRecordSkipListener` |
@@ -110,13 +110,13 @@
 |---|---|---|---|---|---|
 | 1 | メールアドレス形式不正 | 業務 | `BusinessException`（`NotifyCandidateItemProcessor` が Bean Validation 経由で送出） | Skip（`BusinessSkipPolicy`、上限 `properties.skipLimit()` = 既定10） | エラーレコードファイル（`errorFile` パラメータ。`ErrorRecordSkipListener`）。1件以上でジョブは共通 `loggingJobExecutionListener` の既定判定（Skip件数>0）により警告終了 |
 | 2 | メールアドレス未設定 | 業務上の対象外（エラーではない） | なし | Step3 Reader の SQL 抽出条件で除外（Skip・エラーファイル記録の対象にしない） | - |
-| 3 | 通知区域が郵便番号マスタに1件も展開できない | 業務（お知らせ単位） | なし（Tasklet 内の SQL 判定） | Step2 で該当お知らせを `status='9'` に更新し処理継続。件数を Job レベル `ExecutionContext.regionErrorCount` に記録 | `app.announcement.status='9'`（データとして残る。ファイル退避なし） |
+| 3 | 通知区域が郵便番号マスタに1件も展開できない | 業務（お知らせ単位） | なし（Tasklet 内の SQL 判定） | Step2 で該当お知らせを `status='9'` に更新し処理継続。件数を Step2 の `ExecutionContext.regionErrorCount` に記録 | `app.announcement.status='9'`（データとして残る。ファイル退避なし） |
 | 4 | DB 接続断・マスタ/業務テーブル不存在・設定不備 | システム | `SystemException`（基盤部品の DataSource/MyBatis 例外を通じて Step が失敗） | 即時異常終了（Skip しない） | - |
 
 **警告終了（終了コード2）の判定**: 2つの独立したリスナーを**併用**する（設計レビューにより、`LoggingJobExecutionListener` を継承する実装は不採用とした。理由は下記【設計上の注意】参照）。
 
 - **共通 Bean `loggingJobExecutionListener`**（`batch-core` 提供、他ジョブと同一 Bean をそのまま使用）: 標準ログ出力＋ Skip 発生時（#1）の警告終了判定（既定挙動のまま）
-- **`RegionErrorWarningJobExecutionListener`**（新規、`JobExecutionListener` を直接実装。`LoggingJobExecutionListener` は継承しない）: `afterJob` で Job レベル `ExecutionContext` の `regionErrorCount`（無ければ0）を読み、1件以上かつ現在の `ExitStatus` が `COMPLETED`（＝異常終了ではない）であれば `BatchExitCodes.COMPLETED_WITH_WARNING` へ更新する（#3 のケース）。両リスナーとも Job の `.listener()` に追加する
+- **`RegionErrorWarningJobExecutionListener`**（新規、`JobExecutionListener` を直接実装。`LoggingJobExecutionListener` は継承しない）: `afterJob` で `JobRepository#getLastStepExecution(JobInstance, "announcementNotify.02RegionCheckStep")` により Step2 の最後の実行を取得し、その `ExecutionContext` の `regionErrorCount`（Step2 の実行が無い・キーが無ければ0）を読み、1件以上かつ現在の `ExitStatus` が `COMPLETED`（＝異常終了ではない）であれば `BatchExitCodes.COMPLETED_WITH_WARNING` へ更新する（#3 のケース）。両リスナーとも Job の `.listener()` に追加する
 
 【設計上の注意（不採用案とその理由）】: 当初 `LoggingJobExecutionListener` を継承した専用リスナーで `isWarning()` をオーバーライドする案を検討したが、以下の理由で不採用とした。
 - 本プロジェクトは Uber-jar 方式（architecture.md §1.2）で全ジョブ Config が単一 Spring コンテキストに同居する。`batch-core` の共通 Bean `loggingJobExecutionListener()` は `@ConditionalOnMissingBean`（戻り値型 `LoggingJobExecutionListener`）で定義されており、そのサブクラスの Bean が先に登録されると「型一致する Bean が既に存在する」と判定され、共通 Bean が登録されなくなる。結果、他の全サンプルジョブの `loggingJobExecutionListener` 型注入が解決できずアプリ全体が起動不能になるおそれがある。継承ではなく独立クラスとして実装することでこの型衝突を回避する
@@ -140,7 +140,8 @@
 - **前提**: `spring-boot-starter-batch-jdbc` により JDBC ジョブリポジトリを使用する（Boot 4 既定のインメモリ実装は不可。§9.1）
 - **途中失敗時**: 同一 `scheduledTime` パラメータでリスタートすると、失敗した Step から再開する
   - Step1・Step2・Step4（Tasklet）: いずれも `WHERE status='...'` による条件付き一括 UPDATE のため、Step 単位で最初から再実行しても結果は変わらない（冪等）
-  - Step3（Chunk）: `MyBatisCursorItemReader` が処理済みチャンクの読取件数を `ExecutionContext` に保存し、リスタート時はカーソルを再オープンしてその件数分スキップしてから再開する。`ORDER BY announcement_id, user_id` により毎回同じ順序でカーソルが得られることが前提（§4）
+  - Step3（Chunk）: `ResumeKeyCheckingItemReader` がコミットのたびに最後に読んだ通知対象の位置と照合キー（お知らせID＋ユーザーID）を Step の `ExecutionContext` に保存する。リスタート時はカーソルを再オープンして再開位置まで読み直し、再開位置の通知対象のキーを照合してから続きを読む。`ORDER BY announcement_id, user_id` により毎回同じ順序でカーソルが得られることが前提（§4）
+  - **再開位置より前の通知対象が増減していた場合（Issue #135）**: 前回の実行からリスタートまでにユーザーの退会・住所変更等で再開位置より前の対象が減る（増える）と、件数の位置だけで再開すると未処理の対象を読み飛ばす（増えた場合は処理済みの対象を読み直す）。照合キーが一致しない、またはカーソルの件数が再開位置に満たない場合は Step3 を異常終了させる。この場合はリスタートせず、次回の定期ポーリング実行に任せる（Step1 が `処理中` の残骸を対象に含め、Step3 を先頭から読むため取りこぼさない。登録済みの対象は `ON CONFLICT DO NOTHING` で読み飛ばす）
 - **Skip 上限の累計（Step3）**: Step3 は処理済みチャンクの続きから再開するため、Skip 件数を Step の実行ごとに数えると、
   上限で異常終了した後のリスタートで件数が 0 に戻り、上限を超える不正レコードを取り込めてしまう（Issue #128）。
   `CumulativeBusinessSkipPolicy` がコミット済みのチャンクで Skip した件数を Step の `ExecutionContext` に保存し、リスタートで
@@ -150,7 +151,7 @@
 - **冪等性**: `app.mail_send` の一意制約 `(announcement_id, user_id)` ＋ `ON CONFLICT DO NOTHING` により、リスタート・再実行いずれでも同一ユーザーへの二重登録は発生しない
 - **成功後の再処理**: 本ジョブは業務パラメータを持たず「未処理お知らせの有無」で処理対象が決まるため、成功済み `scheduledTime` の再実行はできない（架空の再実行禁止は正しい挙動）。次回の定期実行（15分後）が新たな `scheduledTime` で自動的に未処理分を処理する
 - **リスタートしない場合の自己回復**: Step1 が `処理中` の残骸（前回異常終了分）も対象に含めるため、リスタートせず次回の定期ポーリング実行に委ねても取りこぼしは発生しない（基本設計書 §5 運用設計）
-- **Step2 完了後にリスタートが発生した場合の警告判定**: Tasklet Step（Step1・Step2・Step4）は一度 `COMPLETED` すると Spring Batch の既定挙動でリスタート時に再実行されない。そのため Step2 が成功して `regionErrorCount` を記録した後、Step3 または Step4 が失敗してリスタートが発生すると、そのリスタート実行の `JobExecution` には Step2 の `StepExecution` は含まれない。`regionErrorCount` を **Step レベルではなく Job レベルの `ExecutionContext`** に保持するのはこのためであり、Job レベル `ExecutionContext` は Spring Batch がリスタート時に前回実行分から引き継ぐため、Step2 が再実行されなくても `RegionErrorWarningJobExecutionListener` が正しく警告判定できる（§2 Step2・§3 参照。設計レビューで検出・反映）
+- **Step2 完了後にリスタートが発生した場合の警告判定**: Tasklet Step（Step1・Step2・Step4）は一度 `COMPLETED` すると Spring Batch の既定挙動でリスタート時に再実行されない。そのため Step2 が成功して `regionErrorCount` を記録した後、Step3 または Step4 が失敗してリスタートが発生すると、そのリスタート実行の `JobExecution` には Step2 の `StepExecution` は含まれない。`RegionErrorWarningJobExecutionListener` は `JobRepository#getLastStepExecution` で前回以前の実行の Step2 を取得して `regionErrorCount` を読むため、Step2 が再実行されなくても正しく警告判定できる。当初は Job レベル `ExecutionContext` に保持していたが、Job レベルは Step2 の終了後に Step2 のコミットとは別に保存されるため、その間にプロセスが落ちると件数が失われ、Step2 は完了済みのためリスタートでも取り戻せなかった（Issue #136。architecture.md §6.1）
 
 ## 6. テスト観点メモ（テスト工程への引き継ぎ）
 
@@ -165,11 +166,12 @@
   - メールアドレス形式不正のユーザーが Skip され、エラーファイルへ `announcement_id, user_id, email` の形式で退避されること。ジョブが警告終了すること
   - Skip が `skipLimit`（既定10）を超えるとジョブが異常終了（終了コード1）すること
 - **冪等性・リラン**: 同一お知らせに対してジョブを再実行（または Step3 途中失敗からのリスタート）しても `app.mail_send` に重複行が登録されないこと
-- **リスタート時の警告判定（重要・回帰確認）**: Step2 で区域展開不能が発生し正常に完走した後、Step3 または Step4 を意図的に失敗させて同一 `scheduledTime` でリスタートし、最終的に完走した際の終了コードが **2（警告）のまま維持される**こと（Step2 が再実行されず `regionErrorCount` が Job レベル `ExecutionContext` 経由で引き継がれることの確認。設計レビューで判明した不具合の再発防止）
+- **リスタート時の警告判定（重要・回帰確認）**: Step2 で区域展開不能が発生し正常に完走した後、Step3 または Step4 を意図的に失敗させて同一 `scheduledTime` でリスタートし、最終的に完走した際の終了コードが **2（警告）のまま維持される**こと（Step2 が再実行されず、`regionErrorCount` を Step2 の `ExecutionContext` から読むことの確認。設計レビューで判明した不具合の再発防止。Job レベル `ExecutionContext` に件数が無い（Step2 の直後にプロセスが落ちた）状態からリスタートしても警告が維持されること。Issue #136）
 - **Skip 上限の累計（Issue #128）**: Step3 のコミット済みチャンクで Skip した後、上限超過で失敗した実行を同一 `scheduledTime` で
   リスタートした場合、前回の Skip 件数を引き継いで上限を判定し、累計が上限を超えればリスタートも異常終了（1）すること
 - **アプリケーションコンテキストの健全性**: 本ジョブ追加後も `SpringBootTest` で全ジョブ Config を含むコンテキストが正常に起動し、他サンプルジョブ（sample01〜09）が `loggingJobExecutionListener` を問題なく注入できること（Bean型衝突の再発防止）
 - **終了コード**: 正常時0、Skip発生または区域展開不能発生時2、システムエラー時1になること（複合発生時も2または1の優先順位が規約どおりであること）
+- **再開位置の照合（Issue #135）**: Step3 を途中で異常終了させた後、処理済みの通知対象のユーザーを削除してから同一 `scheduledTime` でリスタートした場合、未処理の対象を読み飛ばさずに Step3 が異常終了（1）し、`app.mail_send` の件数が変わらないこと
 
 ## 7. 変更履歴
 
@@ -177,3 +179,4 @@
 |---|---|---|
 | 2026-12-16 | - | Issue #128: Step3 の Skip ポリシーを `CumulativeBusinessSkipPolicy` に変更し、Skip 上限をリスタートをまたいだ累計で判定する（§2・§5・§6）。基本設計書 1.3 版への追従 |
 | 2026-12-16 | - | Issue #133: Step3 の `ErrorRecordSkipListener` を `listener` にも登録する（§2）。基本設計書 1.4 版への追従（エラーレコードファイルへは取り込まれなかったことが確定した行だけを書く） |
+| 2026-12-16 | - | Issue #135: Step3 の Reader を `ResumeKeyCheckingItemReader` で包み、再開位置の通知対象を照合する（§2・§5・§6）。Issue #136: `regionErrorCount` を Job レベルではなく Step2 の `ExecutionContext` に記録し、`RegionErrorWarningJobExecutionListener` は `JobRepository` から Step2 の最後の実行を読む（§2・§3・§5・§6）。基本設計書 1.5 版への追従 |

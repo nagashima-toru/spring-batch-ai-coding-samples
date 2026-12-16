@@ -54,6 +54,7 @@ description: 詳細設計書を入力にジョブを実装する。「SALES-001 
 | CSV / 固定長 / JSON の読み書き | `CsvItemReaderFactory` / `FixedLengthItemReaderFactory` / `JsonItemReaderFactory` / `CsvItemWriterFactory` / `FixedLengthItemWriterFactory` |
 | API のページング取得 | `RestApiPagingItemReader` |
 | Reader が返した件数（コミット済み）の保存 | `CountingItemStreamReader`（Reader を包む） |
+| 続きから再開する Chunk Step の再開位置の照合 | `ResumeKeyCheckingItemReader`（委譲先は `saveState(false)`。業務キーを渡して Reader を包む。architecture.md §6.1） |
 | 入力チェック | `ValidatingItemProcessorBase` 継承（Bean Validation 併用） |
 | Skip 制御 | `BusinessSkipPolicy`（skipLimit 必須）。リスタートで続きから再開する Chunk Step は `CumulativeBusinessSkipPolicy`（`skipPolicy`・`stream`・`listener` の3つに登録。architecture.md §5.2） |
 | Skip レコードの退避 | `ErrorRecordSkipListener`（`skipListener` と `listener` の両方に登録する） |

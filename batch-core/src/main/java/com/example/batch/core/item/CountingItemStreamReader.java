@@ -32,8 +32,9 @@ import org.springframework.batch.infrastructure.item.util.ExecutionContextUserSu
  * <ul>
  *   <li>名前は委譲先の Reader 名と別の名前にする（キーの衝突を避ける）</li>
  *   <li>スレッドセーフではない。マルチスレッド Step では使わない</li>
- *   <li>委譲先が読込位置を保存しない（{@code saveState=false} でリスタート時に先頭から読み直す）
- *       場合は、引き継いだ件数に同じ件を足し直してしまうため使わない</li>
+ *   <li>委譲先がリスタートで先頭から読み直す（{@code saveState=false} で位置合わせもしない）場合は、
+ *       引き継いだ件数に同じ件を足し直してしまうため使わない。{@link ResumeKeyCheckingItemReader} で包んだ
+ *       Reader は続きから読むため使える（{@code CountingItemStreamReader} を外側にする）</li>
  * </ul>
  *
  * @param <T> 読み込む要素の型
