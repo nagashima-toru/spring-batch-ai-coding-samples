@@ -156,8 +156,11 @@
   architecture.md §6.4 の対象
   - 警告: `docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla`。区域エラーがあれば終了コードが
     正常にならない（WarnIfRegionError）ことを、Step2 のコミットから Job の `ExecutionContext` の保存までの間の強制終了を
-    含めて確かめた。件数を Job に持つ形（MC_region_current）では違反し、Step2 に持つ形（MC_region_fix）では違反しない。
-    全実行の合計で読む今の実装のうち、Step2 の再実行はモデルに入れていない（仕様のコメント参照）
+    含めて確かめた。件数を Job に持つ形（MC_region_current）では違反し、今の実装どおりの形（MC_region_fix。Step2 の実行ごとに
+    件数を Step2 の `ExecutionContext` に上書きで保存し、全実行の合計で読む）では違反しない。モデルには、Step2 がコミット後・
+    完了の記録前に落ちてリスタートで再実行され、再実行の件数が0で上書きされる場合も入っている。あわせて、警告で終わるのは
+    区域エラーにしたお知らせがある時だけ（NoFalseWarn）であることを、区域エラーがある構成（MC_region_fix）と無い構成
+    （MC_region_none）で確かめた
   - Step3 の再開: `docs/tla/restart-resume/` の MC_ann（照合なしでは対象の減少で取りこぼす）と MC_ann_keycheck
     （`ResumeKeyCheckingItemReader` の照合ありでは取りこぼさない）
   - 構成ごとの内容は `docs/tla/README.md` §4.2・§4.4
@@ -189,4 +192,4 @@
 | 2026-12-16 | - | Issue #128: Step3 の Skip ポリシーを `CumulativeBusinessSkipPolicy` に変更し、Skip 上限をリスタートをまたいだ累計で判定する（§2・§5・§6）。基本設計書 1.3 版への追従 |
 | 2026-12-16 | - | Issue #133: Step3 の `ErrorRecordSkipListener` を `listener` にも登録する（§2）。基本設計書 1.4 版への追従（エラーレコードファイルへは取り込まれなかったことが確定した行だけを書く） |
 | 2026-12-16 | - | Issue #135: Step3 の Reader を `ResumeKeyCheckingItemReader` で包み、再開位置の通知対象を照合する（§2・§5・§6）。Issue #136: `regionErrorCount` を Job レベルではなく Step2 の `ExecutionContext` に記録し、`RegionErrorWarningJobExecutionListener` は `JobRepository` から全実行の Step2 の件数を合計する（§2・§3・§5・§6）。基本設計書 1.5 版への追従 |
-| 2026-12-16 | - | TLA+ の仕様を設計に組み込む（architecture.md §6.4）: §5 に検証（TLA+）を追記（仕様の置き場所・確かめた性質・結果） |
+| 2026-12-16 | - | TLA+ の仕様を設計に組み込む（architecture.md §6.4）: §5 に検証（TLA+）を追記（仕様の置き場所・確かめた性質・結果）。警告の仕様の修正案を実装どおり（実行ごとに上書き、全実行の合計で読む）にし、区域エラーが無い時に警告にならないこと（NoFalseWarn、MC_region_none）も確かめた |
