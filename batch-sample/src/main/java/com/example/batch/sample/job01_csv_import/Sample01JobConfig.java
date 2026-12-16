@@ -81,6 +81,7 @@ public class Sample01JobConfig {
                 .stream(skipPolicy)
                 .listener(skipPolicy)
                 .skipListener(sample01ErrorRecordSkipListener)
+                .listener(sample01ErrorRecordSkipListener) // ロールバックしたチャンクの行の扱いに使う（architecture.md §5.2）
                 .listener(loggingStepExecutionListener)
                 .build();
     }

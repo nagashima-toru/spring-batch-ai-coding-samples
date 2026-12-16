@@ -14,7 +14,13 @@ import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.ExitStatus;
+import org.springframework.batch.core.listener.ChunkListener;
 import org.springframework.batch.core.listener.SkipListener;
+import org.springframework.batch.core.listener.StepExecutionListener;
+import org.springframework.batch.core.step.StepExecution;
+import org.springframework.batch.infrastructure.item.Chunk;
 import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -27,31 +33,40 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * 出力形式は「{@code 元レコード<TAB>エラー理由}」の1行1レコード。
  * エラー理由に含まれる改行（CR・LF）とタブは半角空白に置き換え、1行1レコードを保つ。</p>
  *
- * <p><b>使い方:</b> Chunk Step の skipListener として登録する。読取・加工時の Skip は
- * 入力型 {@code T}、書込時の Skip は変換後の出力型 {@code S} で通知されるため、
- * それぞれのフォーマッタを渡す。</p>
+ * <p><b>使い方:</b> Chunk Step の {@code skipListener} と {@code listener} の両方に登録する（{@code listener} は
+ * 下の「書くタイミング」のため。登録漏れは最初に Skip したチャンクのコミットで例外にする）。読取・加工時の Skip は
+ * 入力型 {@code T}、書込時の Skip は変換後の出力型 {@code S} で通知されるため、それぞれのフォーマッタを渡す。</p>
  * <pre>{@code
- * .faultTolerant()
- * .skipPolicy(new BusinessSkipPolicy(10))
- * .skipListener(new ErrorRecordSkipListener<>(
+ * ErrorRecordSkipListener<CustomerCsv, Customer> errorRecordListener = new ErrorRecordSkipListener<>(
  *         Path.of("/data/error/customer_error.txt"),
  *         csv -> String.join(",", csv.code(), csv.name()),   // 読取・加工時（入力レコード）
- *         entity -> entity.toString()))                       // 書込時（変換後エンティティ）
+ *         entity -> entity.toString());                      // 書込時（変換後エンティティ）
+ * ...
+ * .faultTolerant()
+ * .skipPolicy(new BusinessSkipPolicy(10))
+ * .skipListener(errorRecordListener)
+ * .listener(errorRecordListener)
  * }</pre>
  *
  * <p>読取時 Skip（パースエラー）は例外から元の行文字列を取得して出力する。
  * WARN ログにはレコードの内容を出さず、原因（{@code BusinessException} ならメッセージ、それ以外は例外のクラス名）だけを出す。
  * 読込時のパースエラーなら行番号も出す（レコードの内容はエラーレコードファイルにだけ残る）。</p>
  *
- * <p><b>書くタイミング:</b> 読取・加工時の Skip は、チャンクのトランザクションの間ためておき、コミットの直前
- * （{@link TransactionSynchronization#beforeCommit(boolean)}）にまとめて追記する。チャンクがロールバックした場合
- * （Skip 上限の超過など）は、ためた行を捨てる。ロールバックしたチャンクの行は取り込まれておらず、リスタートで
- * 読み直されるため（Issue #133）。ファイルへの書込に失敗した場合は例外でチャンクをロールバックさせ、退避できなかった
- * 行を取りこぼさない。ファイルへ書いた後で DB のコミット自体が失敗した場合に限り、行が残りうる。</p>
- *
- * <p>書込時の Skip は Skip の時点で追記する。Spring Batch は書込の失敗後に1件ずつ書き直し（スキャン）、失敗した
- * 行のトランザクションをロールバックしてから Skip を確定させるため、ためると捨てられてしまう。また、
- * トランザクションの同期が無い呼出し（単体テストなど）でも Skip の時点で追記する。</p>
+ * <p><b>書くタイミング（Issue #133）:</b> 読取・加工時の Skip は、チャンクのトランザクションの間ためておき、
+ * コミットの直前（{@link TransactionSynchronization#beforeCommit(boolean)}）にまとめて追記する。ファイルへの書込に
+ * 失敗した場合は例外でチャンクをロールバックさせ、退避できなかった行を取りこぼさない。</p>
+ * <ul>
+ *   <li>チャンクがロールバックした場合は、ためた行をまだ書かずに持ち越す。Skip 上限の超過などで Step が失敗した場合は、
+ *       Step の終了時に捨てる（その行はリスタートで読み直されるため。書くと取り込まれた行や二重の行が残る）</li>
+ *   <li>書込の失敗でロールバックした場合、Spring Batch はチャンクを読み直さず、加工結果のある行を1件ずつ書き直す
+ *       （スキャン）。持ち越した行は読み直されないため、次にコミットしたトランザクションで書く。コミットが無いまま
+ *       Step が完了した場合は Step の終了時に書く</li>
+ *   <li>書込時の Skip は Skip の時点で追記する。スキャンで失敗した行は、その行のトランザクションをロールバックしてから
+ *       Skip が確定するため</li>
+ *   <li>ファイルへ書いた後で DB のコミット自体が失敗した場合に限り、取り込まれていない行が残りうる（WARN ログに出す）</li>
+ *   <li>トランザクションの同期が無いスレッドでの呼出し（並列処理の Step のワーカースレッドでの加工時 Skip、
+ *       単体テストなど）は、Skip の時点で追記する。並列処理の Step では Issue #133 の問題が残る</li>
+ * </ul>
  *
  * <p><b>拡張ポイント:</b> 出力形式はフォーマッタ関数で調整する。出力先をファイル以外
  * （DB等）にしたい場合は {@link SkipListener} を直接実装した別クラスを作成する。</p>
@@ -59,7 +74,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * @param <T> 読取・加工時の入力レコード型
  * @param <S> 書込時の出力（変換後）型
  */
-public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
+public class ErrorRecordSkipListener<T, S>
+        implements SkipListener<T, S>, ChunkListener<T, S>, StepExecutionListener {
 
     private static final Logger log = LoggerFactory.getLogger(ErrorRecordSkipListener.class);
 
@@ -67,6 +83,12 @@ public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
     private final Function<T, String> inputFormatter;
     private final Function<S, String> outputFormatter;
     private final Charset charset;
+
+    /** ロールバックしたチャンクで Skip し、まだ書いていない行（Step のスレッドだけが触る）。 */
+    private final List<String> carriedLines = new ArrayList<>();
+
+    /** {@code listener} にも登録されているか（{@link #beforeStep} が呼ばれたか）。 */
+    private volatile boolean registeredAsListener;
 
     /**
      * UTF-8 でエラーレコードファイルを出力するリスナーを作成する。
@@ -86,6 +108,35 @@ public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
         this.inputFormatter = inputFormatter;
         this.outputFormatter = outputFormatter;
         this.charset = charset;
+    }
+
+    @Override
+    public void beforeStep(StepExecution stepExecution) {
+        registeredAsListener = true;
+        carriedLines.clear();
+    }
+
+    /** 前のチャンクから持ち越した行を、このチャンクのトランザクションでコミット時に書くよう移す。 */
+    @Override
+    public void beforeChunk(Chunk<T> chunk) {
+        if (!carriedLines.isEmpty() && TransactionSynchronizationManager.isSynchronizationActive()) {
+            pendingLines().lines.addAll(0, carriedLines);
+            carriedLines.clear();
+        }
+    }
+
+    @Override
+    public @Nullable ExitStatus afterStep(StepExecution stepExecution) {
+        if (!carriedLines.isEmpty()) {
+            if (stepExecution.getStatus() == BatchStatus.COMPLETED) {
+                append(carriedLines);
+            } else {
+                log.warn("Step が完了しなかったため、ロールバックしたチャンクで Skip した {} 件をエラーレコードファイルへ"
+                        + "書きませんでした（リスタートで読み直します）: file={}", carriedLines.size(), errorFile);
+            }
+            carriedLines.clear();
+        }
+        return null;
     }
 
     @Override
@@ -120,13 +171,18 @@ public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
         }
         log.warn("レコードをSkipしました。チャンクのコミット時にエラーレコードファイルへ退避します: file={} reason={}",
                 errorFile, logReason);
+        pendingLines().lines.add(line);
+    }
+
+    /** このトランザクションでためている行を返す（無ければ作り、コミット時に書くよう登録する）。 */
+    private PendingLines pendingLines() {
         PendingLines pending = (PendingLines) TransactionSynchronizationManager.getResource(this);
         if (pending == null) {
             pending = new PendingLines();
             TransactionSynchronizationManager.bindResource(this, pending);
             TransactionSynchronizationManager.registerSynchronization(new FlushOnCommit(pending));
         }
-        pending.lines.add(line);
+        return pending;
     }
 
     /** ログ用の理由（行の内容を含まない）。 */
@@ -193,23 +249,35 @@ public class ErrorRecordSkipListener<T, S> implements SkipListener<T, S> {
 
         @Override
         public void beforeCommit(boolean readOnly) {
-            if (!pending.lines.isEmpty()) {
-                append(pending.lines);
-                pending.written = true;
+            if (pending.lines.isEmpty()) {
+                return;
             }
+            if (!registeredAsListener) {
+                throw new IllegalStateException("ErrorRecordSkipListener が listener に登録されていません（StepBuilder の"
+                        + " .skipListener(listener) に加えて .listener(listener) が必要です）");
+            }
+            append(pending.lines);
+            pending.written = true;
         }
 
         @Override
         public void afterCompletion(int status) {
             TransactionSynchronizationManager.unbindResourceIfPossible(ErrorRecordSkipListener.this);
-            if (status != STATUS_COMMITTED && !pending.lines.isEmpty()) {
-                if (pending.written) {
-                    log.warn("エラーレコードファイルへ書いた後でチャンクのコミットが失敗しました。"
-                            + "取り込まれていない {} 件がファイルに残っています: file={}", pending.lines.size(), errorFile);
-                } else {
-                    log.warn("チャンクがロールバックしたため、Skip した {} 件をエラーレコードファイルへ書きませんでした: file={}",
-                            pending.lines.size(), errorFile);
-                }
+            if (status == STATUS_COMMITTED || pending.lines.isEmpty()) {
+                pending.lines.clear();
+                return;
+            }
+            if (!pending.written) {
+                carriedLines.addAll(pending.lines);
+                log.info("チャンクがロールバックしたため、Skip した {} 件はまだエラーレコードファイルへ書いていません"
+                        + "（次にコミットしたチャンクか Step の完了時に書き、Step が失敗したら書きません）: file={}",
+                        pending.lines.size(), errorFile);
+            } else if (status == STATUS_UNKNOWN) {
+                log.warn("エラーレコードファイルへ書いた後で、チャンクのコミットの結果が分からなくなりました。"
+                        + "書いた {} 件が取り込まれていない可能性があります: file={}", pending.lines.size(), errorFile);
+            } else {
+                log.warn("エラーレコードファイルへ書いた後でチャンクのコミットが失敗しました。"
+                        + "取り込まれていない {} 件がファイルに残っています: file={}", pending.lines.size(), errorFile);
             }
             pending.lines.clear();
         }

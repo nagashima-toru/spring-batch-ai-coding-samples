@@ -126,6 +126,7 @@ public class AnnouncementNotifyJobConfig {
                 .stream(skipPolicy)
                 .listener(skipPolicy)
                 .skipListener(announcementNotifyErrorRecordSkipListener)
+                .listener(announcementNotifyErrorRecordSkipListener) // ロールバックしたチャンクの行の扱いに使う（architecture.md §5.2）
                 .listener(loggingStepExecutionListener)
                 .build();
     }
