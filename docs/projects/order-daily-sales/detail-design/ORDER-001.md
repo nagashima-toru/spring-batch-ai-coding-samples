@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ORDER-001 / `orderDailySalesJob` |
-| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.4 版・承認済み） |
+| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.5 版・承認済み） |
 | ステータス | レビュー済み |
 
 ## 1. ジョブ構成
@@ -258,6 +258,7 @@
 | 1 | `scheduledTime` 未指定・書式不正、未知のパラメータ、`targetDate` の型が LocalDate でない、`inputFile`・`errorFile` がパスに変換できない | システム（起動不備） | `JobParametersInvalidException` | Step 実行前に異常終了（1） | ログ |
 | 2 | `targetDate` を `,java.time.LocalDate` 付きで渡したが日付に変換できない | システム（起動不備） | JobParameters 変換時の例外 | ジョブ起動時に異常終了（1） | ログ |
 | 3 | 二重起動 | システム | `SystemException`（`DuplicateRunPreventingJobExecutionListener`） | 異常終了（1） | ログ |
+| 3a | 前回の実行がプロセス強制終了（ECS タスク停止・OOM 等）し、`BATCH_JOB_EXECUTION` が `STARTED` のまま残った状態での起動 | システム（運用） | `SystemException`（`DuplicateRunPreventingJobExecutionListener`。`JobRepository#findRunningJobExecutions` が残骸を実行中と判定する） | ジョブ開始前に異常終了（1）。ジョブ名単位の判定のため、別の対象日の定時実行も起動できない。**リスタート前にメタデータの是正が必要**（§5） | ログ |
 | 4 | 入力ファイルなし・読取不可 | 前処理 | `BusinessException`（`FileExistenceCheckTasklet`） | Step 1 失敗→異常終了（1） | ログ |
 | 5 | ヘッダ行不一致（空ファイル含む。BOM 付きは BOM を除いて照合する） | 前処理 | `BusinessException`（`CsvHeaderCheckTasklet`） | Step 2 失敗→異常終了（1） | ログ |
 | 5a | エラーファイルを削除できない（権限不足等） | システム | `SystemException`（`OrderDetailWorkClearTasklet`） | Step 3 失敗→異常終了（1）→原因除去後リスタート | ログ |
@@ -308,6 +309,38 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
     対象日の明細はリスタートした側の入力ファイルの内容で洗い替えられる（基本設計書 §5 の運用で、この操作はしない）
   - 本テーブルはリスタートまで変わらない（Step 1〜4 で失敗した場合は Step 5 に達していないため、Step 5 で
     失敗した場合はロールバック済みのため）
+- **プロセス強制終了（ECS タスク停止・OOM 等）後のリラン**（§3 #3a）: JVM が正常終了しなかった実行は、
+  `BATCH_JOB_EXECUTION` と実行中だった `BATCH_STEP_EXECUTION` が `STARTED` のまま残る。この残骸がある限り、
+  二重起動防止が以後のすべての起動（別の対象日の定時実行を含む）を失敗させる。次の手順で是正してからリスタートする
+  1. **残骸を特定する**: `batch.BATCH_JOB_EXECUTION` を `batch.BATCH_JOB_INSTANCE` と結合し、`JOB_NAME = 'orderDailySalesJob'`
+     かつ `STATUS IN ('STARTING', 'STARTED', 'STOPPING')` の `JOB_EXECUTION_ID` を得る
+  2. **その実行のプロセスが止まっていることを確かめる**: CloudWatch Logs で `jobExecutionId`（MDC。全ログに付く）が
+     その ID のログを探し、ログストリーム名（`batch/<コンテナ名>/<タスクID>`）からタスク ID を得る。
+     `aws ecs describe-tasks --cluster batch-cluster --tasks <タスクID>` を実行し、`lastStatus` が `STOPPED` であるか、
+     タスクが返らない（`failures[].reason` が `MISSING`）ことを確かめる。ECS は止まったタスクを1時間ほどしか返さないため、
+     翌日の定時実行の失敗で気付いた場合はふつう `MISSING` になる（タスク ID はログストリーム名から写し、打ち間違いで
+     `MISSING` にならないようにする）。それ以外の `lastStatus` が返れば、それは残骸ではなく実行中である。止める必要があるなら
+     `aws ecs stop-task` で止め、`STOPPED` になってから次へ進む。**止まっていることを確かめられないうちは是正しない**
+     - その `jobExecutionId` のログが見つからない場合（`STARTING` のまま落ちた場合など）は、
+       `aws ecs list-tasks --cluster batch-cluster --family batch-sample --desired-status RUNNING` で動いているタスクを列挙し、
+       どのタスクも `orderDailySalesJob` を動かしていないこと（`aws ecs describe-tasks` の
+       `overrides.containerOverrides[].command` の `--spring.batch.job.name`）を確かめる。`stop-task` を出した直後のタスクは
+       この一覧に出ないため、止めた直後は `--desired-status STOPPED` でも見て、`lastStatus` が `STOPPED` になったことを確かめる
+     - 理由: 動いている実行を `FAILED` にすると、次の起動が二重起動防止を通り、2つの実行が同時に動く。本ジョブは
+       ワークを全 JobInstance で共有し、同時に1つしか動かないことを前提にしている（基本設計書 §2 リラン設計）ため、
+       同時に動くとワークに別の実行回の行が混ざる（TLA+ のモデル検査で見つけた。経緯は Issue #129）
+  3. **是正する**: 1つのトランザクションで、その `JOB_EXECUTION_ID` の `BATCH_JOB_EXECUTION` と、同じ `JOB_EXECUTION_ID` で
+     `STATUS` が `STARTING`・`STARTED`・`STOPPING` の `BATCH_STEP_EXECUTION` を、`STATUS = 'FAILED'`・`EXIT_CODE = 'FAILED'`・
+     `END_TIME = now()`・`LAST_UPDATED = now()` に更新する
+     - `ABANDONED` にはしない。最後の実行が `ABANDONED` の JobInstance は同一パラメータでリスタートできない
+       （`JobInstanceAlreadyCompleteException`。Spring Batch 6.1.0 の `TaskExecutorJobLauncher`）
+     - Step 実行も直す。実行中のままの Step 実行が残っていると、リスタートが `JobExecutionAlreadyRunningException` で失敗する
+  4. **同一パラメータでリスタートする**（上の「途中失敗時」と同じ。Step 1 から全 Step を実行する）。業務データの後始末は
+     要らない。Step 4 がコミット済みのチャンクはリスタートの Step 3 で消してから作り直し、Step 5 は未コミットの
+     トランザクションがプロセス終了時にロールバックされる
+  5. **残骸のせいで失敗した実行を流し直す**: 残骸がある間に起動され、二重起動防止で失敗した実行（別の対象日の定時実行など）は、
+     手順4のリスタートが終わってから、同一パラメータでリスタートする。複数あれば1件ずつ、前の実行が終わってから起動する
+     （ワークを全 JobInstance で共有しているため、同時に動かさない）
 - **冪等性**: Step 5 が対象日の受注明細・集計を削除してから入れ直す（洗い替え）。同じ入力で何度実行しても結果は同じ
   （`created_at` の監査列だけは実行ごとに変わる）
 - **成功後の再処理（訂正ファイル）**: 新しい `scheduledTime`（実行時の時刻）と同じ `targetDate` を指定して実行する。
@@ -377,6 +410,10 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 **システムテスト**
 - 10万件のファイルで所要時間（基本設計書 §2 の見込み: 全体で十数分以内）と Step 5 の所要時間（数十秒以内）
 - EventBridge 想定の起動（`scheduledTime` に UTC を渡し、targetDate 等を省略）で前日分が既定パスから取り込まれること
+- プロセス強制終了の残骸（§3 #3a・§5）: 実行を `STARTED` のまま残した状態（POINT-001 のシステムテスト No.5 と同じく SQL で模擬する）で、
+  別の対象日の起動も二重起動として失敗すること／§5 の手順（停止の確認→`FAILED` へ是正）の後、同一パラメータのリスタートが
+  正常に完了し、明細・集計が1回で成功した場合と同じになること／残骸の間に失敗した別の対象日の実行も、その後で同一パラメータで
+  リスタートすると正常に完了すること
 - 1.4 版の改訂に伴い、`system-test/scenarios.md` を次のとおり改訂する
   - シナリオ3（Step 4 の途中で失敗→リスタート）の期待結果を「Step 1〜4 も再実行され、Step 4 はファイルの先頭から取り込み直す。
     エラーファイルに同じ行が重複しない。最終結果が1回で成功した場合と同じ」に直す（「Step 1〜3 は再実行しない」「続きから」
@@ -397,3 +434,4 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 | 2026-10-21 | 1.6 | Issue #75: 実行時パラメータを `@JobScope` の `OrderDailySalesRunParametersHolder` で1回だけ解決し、各 `@StepScope` Bean に注入する（1.1 版の方式を見直し） |
 | 2026-10-21 | 1.7 | Issue #92: inputFile・errorFile がパスに変換できることを起動前に検証する（遅延解決で例外が入れ子にならないようにする）／Holder に引数なしコンストラクタが要らない理由（Objenesis）を明記／結合テストのログ回数の検証方法を明記 |
 | 2026-10-22 | 1.8 | Issue #76: `ValidatingItemProcessorBase#process` を final に戻した。§1 Bean 一覧の `orderDailySalesProcessor` の型を `ItemProcessor<OrderCsvRecord, OrderDetailWork>` にし、`@StepScope` の注記を直す |
+| 2026-12-16 | 1.9 | Issue #129: プロセス強制終了で `STARTED` のまま残った実行の扱いを追記（§3 #3a・§5 の是正手順。是正の前に ECS タスクの停止を確かめる（`STOPPED` または `MISSING`）、`ABANDONED` ではなく `FAILED` にする、Step 実行も直す、残骸のせいで失敗した別の実行も1件ずつリスタートする）／システムテスト観点に残骸→是正→リスタートを追加／基本設計書 1.5 版への追従 |

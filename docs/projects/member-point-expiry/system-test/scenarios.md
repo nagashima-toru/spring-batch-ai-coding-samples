@@ -157,6 +157,7 @@ Caused by: java.time.format.DateTimeParseException: Text 'not-a-date' could not 
 | 4 | 同じ`targetDate=2026-09-25,java.time.LocalDate`で再起動 | 二重起動防止に引っかからず正常完了、終了コード0 | OK（exit=0、失効件数1件＝910007。前回`STARTED`扱いで未処理だった910007を正しく回収） |
 
 - **確認ポイント**: 残骸がある間は**新しい`targetDate`でも**起動できないこと（ジョブ名単位のチェックであり対象日単位ではない）／是正後は正常にリスタートできること
+- **2026-12-16 追記（Issue #129）**: 目的の「`ABANDONED`へ是正すればリスタートできる」は誤り。最後の実行が`ABANDONED`の JobInstance は同一パラメータでリスタートできない（`JobInstanceAlreadyCompleteException`。詳細設計書1.6版§5）。また本シナリオの手順4は、残骸のせいで失敗した実行（id=24、`targetDate=2026-09-25`）のリスタートであり、是正した実行（id=23）自体の同一`targetDate`でのリスタートは確かめていない（詳細設計書1.6版§6で観点に追加）。実施記録は当時のまま残す
 - **実施結果**: OK
 - **証跡**: 上表のログ抜粋のとおり。是正操作は運用手順書相当のSQLとして本文中に明記（`docs/projects/member-point-expiry/system-test/scenarios.md`本節）
 
