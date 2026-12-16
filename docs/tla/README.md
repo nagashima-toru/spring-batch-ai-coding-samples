@@ -31,17 +31,21 @@ bash scripts/tla-check.sh
 
 - tla2tools.jar（TLA+ Tools v1.7.4）を `target/tla/` に取得し、SHA-256 を確かめてから使う。jar はリポジトリに入れない
 - 各モデルの結果が `expected-results.tsv` と一致すれば合格。違反を期待するモデルは、その違反が出れば合格とする
+- 違反を期待するモデルは1ワーカー（`-workers 1`）で検査する。不変条件を複数並べた構成でも、最初に報告される
+  違反が実行ごとに変わらないようにするため。違反を期待しないモデルは `-workers auto` で検査する
 - ログは `target/tla/logs/`、TLC の作業ファイルは `target/tla/states/` に出る
-- Java 11 以上と curl・sha256sum が要る。全29モデルで1分ほど
+- Java 11 以上と curl、sha256sum または shasum（macOS 標準）が要る。GNU 固有の指定は使っていない。全モデルで1分ほど
 
 1つのモデルを検査するとき（反例の手順を読むとき）:
 
 ```bash
 bash scripts/tla-check.sh   # 1回流して target/tla/ に jar を取得しておく
 cd docs/projects/order-daily-sales/tla
-java -cp ../../../../target/tla/tla2tools-v1.7.4.jar tlc2.TLC -workers auto -deadlock \
+java -cp ../../../../target/tla/tla2tools-v1.7.4.jar tlc2.TLC -workers 1 -deadlock \
   -metadir /tmp/tlc-states -config MC_v13.cfg MC_v13.tla
 ```
+
+- 違反を期待するモデルの反例を読むときは、スクリプトと同じ `-workers 1` にすると同じ反例が出る
 
 - `-deadlock` は行き止まり（デッドロック）を検査しない指定。ジョブが終わって何も起きない状態を誤りとしないため
 - `-metadir` を付けないと、仕様のフォルダに `states/` ができる。TLC の版によっては反例から `*_TTrace_*` も作る。
