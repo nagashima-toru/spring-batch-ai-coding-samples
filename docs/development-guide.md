@@ -37,6 +37,7 @@ docker compose -f docker/compose.yaml up -d
 ./mvnw clean verify -DskipITs -pl batch-core                 # batch-core のカバレッジ80%を判定
 ./mvnw test -pl batch-core    # モジュール指定で単体テストのみ
 ./mvnw checkstyle:check       # 規約チェックのみ
+bash scripts/tla-check.sh     # TLA+ 仕様のモデル検査（docs/tla/README.md。CI の tla ジョブと同じ）
 
 # サンプルジョブのローカル実行（プロファイル local）
 ./mvnw spring-boot:run -pl batch-sample \
@@ -122,7 +123,7 @@ flowchart TD
 |---|---|---|
 | `requirements` | ヒアリング内容・既存資料 | `docs/projects/{案件}/requirements.md` |
 | `basic-design` | requirements.md | `docs/projects/{案件}/basic-design.md`（ジョブ一覧・方式・IF・テーブル設計） |
-| `detail-design` | basic-design.md | `docs/projects/{案件}/detail-design/{ジョブID}.md`（Step 構成・処理フロー・エラー処理） |
+| `detail-design` | basic-design.md | `docs/projects/{案件}/detail-design/{ジョブID}.md`（Step 構成・処理フロー・エラー処理）。ジョブが独自に状態を持つ場合は `docs/projects/{案件}/tla/` の TLA+ 仕様も（architecture.md §6.4） |
 | `review-design` | 設計書＋`docs/architecture.md` | レビュー指摘（設計書へ反映） |
 | `implementation` | detail-design/{ジョブID}.md | ジョブ実装コード（基盤部品を利用） |
 | `unit-test` | 実装コード＋詳細設計書 | JUnit 5 単体テスト |
@@ -235,6 +236,7 @@ flowchart LR
 ## 4. 新しいジョブを追加するときのチェックリスト
 
 - [ ] 詳細設計書（`docs/projects/{案件}/detail-design/`）が存在し、レビュー済みである
+- [ ] ジョブが独自に状態を持つ場合、TLA+ の仕様があり `bash scripts/tla-check.sh` が通る（`docs/architecture.md` §6.4）
 - [ ] ジョブパッケージ名・Bean 名が命名規約（`docs/architecture.md` §11）に従っている
 - [ ] Reader/Writer/Tasklet は batch-core の基盤部品を利用している（独自実装していない）
 - [ ] Skip/Retry・エラーレコード退避が方式設計 §5 に従っている
