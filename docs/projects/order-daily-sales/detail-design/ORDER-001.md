@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ORDER-001 / `orderDailySalesJob` |
-| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.5 版・承認済み） |
-| ステータス | レビュー済み |
+| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.5 版。1.5 の追記は承認待ち） |
+| ステータス | レビュー済み（1.9 の追記は設計レビュー済み・承認待ち） |
 
 ## 1. ジョブ構成
 
@@ -316,12 +316,14 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
      かつ `STATUS IN ('STARTING', 'STARTED', 'STOPPING')` の `JOB_EXECUTION_ID` を得る
   2. **その実行のプロセスが止まっていることを確かめる**: CloudWatch Logs で `jobExecutionId`（MDC。ジョブ開始以降のログに付く）が
      その ID のログを探し、ログストリーム名（`batch/<コンテナ名>/<タスクID>`）からタスク ID を得る。
-     `aws ecs describe-tasks --cluster batch-cluster --tasks <タスクID>` を実行し、`lastStatus` が `STOPPED` であるか、
-     タスクが返らない（`failures[].reason` が `MISSING`）ことを確かめる。ECS は止まったタスクを1時間ほどしか返さないため、
-     翌日の定時実行の失敗で気付いた場合はふつう `MISSING` になる（タスク ID はログストリーム名から写し、打ち間違いで
-     `MISSING` にならないようにする）。それ以外の `lastStatus` が返れば、それは残骸ではなく実行中である。止める必要があるなら
+     本番のアカウント・リージョンで `aws ecs describe-tasks --cluster batch-cluster --tasks <タスクID>` を実行し、
+     `lastStatus` が `STOPPED` であるか、タスクが返らない（`failures[].reason` が `MISSING`）ことを確かめる。
+     ECS は止まったタスクを1時間ほどしか返さないため、翌日の定時実行の失敗で気付いた場合はふつう `MISSING` になる。
+     ただし `MISSING` はタスク ID の打ち間違いや、クラスター・リージョン・アカウントの取り違えでも返るため、
+     `MISSING` のときは下の「動いているタスクの列挙」も必ず行い、どのタスクも本ジョブを動かしていないことを確かめる
+     （タスク ID はログストリーム名から写す）。それ以外の `lastStatus` が返れば、それは残骸ではなく実行中である。止める必要があるなら
      `aws ecs stop-task` で止め、`STOPPED` になってから次へ進む。**止まっていることを確かめられないうちは是正しない**
-     - その `jobExecutionId` のログが見つからない場合（`STARTING` のまま落ちた場合など）は、
+     - **動いているタスクの列挙**（`MISSING` のとき、またはその `jobExecutionId` のログが見つからない場合（`STARTING` のまま落ちた場合など））:
        `aws ecs list-tasks --cluster batch-cluster --family batch-sample --desired-status RUNNING` で動いているタスクを列挙し、
        どのタスクも `orderDailySalesJob` を動かしていないこと（`aws ecs describe-tasks` の
        `overrides.containerOverrides[].command` の `--spring.batch.job.name`）を確かめる。`stop-task` を出した直後のタスクは
@@ -339,8 +341,12 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
      要らない。Step 4 がコミット済みのチャンクはリスタートの Step 3 で消してから作り直し、Step 5 は未コミットの
      トランザクションがプロセス終了時にロールバックされる
   5. **残骸のせいで失敗した実行を流し直す**: 残骸がある間に起動され、二重起動防止で失敗した実行（別の対象日の定時実行など）は、
-     手順4のリスタートが終わってから、同一パラメータでリスタートする。複数あれば1件ずつ、前の実行が終わってから起動する
-     （ワークを全 JobInstance で共有しているため、同時に動かさない）
+     手順4のリスタートが終わってから、同一パラメータでリスタートする。複数あれば作成の古い順に1件ずつ、前の実行が終わってから
+     起動する（ワークを全 JobInstance で共有しているため、同時に動かさない）
+     - 同じ対象日をより新しい訂正実行（新しい `scheduledTime`）で流そうとした実行があれば、その対象日は訂正実行だけを
+       リスタートし、古い JobInstance はリスタートしない（上の「途中失敗時」と基本設計書 §5 の運用。手順4の残骸自身も含む）
+  - 手順4・5は定時実行（02:00）と重ならない時間に行う。重なると定時実行が二重起動防止で失敗し、流し直す実行が1件増える。
+    終わった後に、その間の定時実行が失敗していないかを確かめ、失敗していれば手順5と同じく流し直す
 - **冪等性**: Step 5 が対象日の受注明細・集計を削除してから入れ直す（洗い替え）。同じ入力で何度実行しても結果は同じ
   （`created_at` の監査列だけは実行ごとに変わる）
 - **成功後の再処理（訂正ファイル）**: 新しい `scheduledTime`（実行時の時刻）と同じ `targetDate` を指定して実行する。
@@ -434,4 +440,4 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 | 2026-10-21 | 1.6 | Issue #75: 実行時パラメータを `@JobScope` の `OrderDailySalesRunParametersHolder` で1回だけ解決し、各 `@StepScope` Bean に注入する（1.1 版の方式を見直し） |
 | 2026-10-21 | 1.7 | Issue #92: inputFile・errorFile がパスに変換できることを起動前に検証する（遅延解決で例外が入れ子にならないようにする）／Holder に引数なしコンストラクタが要らない理由（Objenesis）を明記／結合テストのログ回数の検証方法を明記 |
 | 2026-10-22 | 1.8 | Issue #76: `ValidatingItemProcessorBase#process` を final に戻した。§1 Bean 一覧の `orderDailySalesProcessor` の型を `ItemProcessor<OrderCsvRecord, OrderDetailWork>` にし、`@StepScope` の注記を直す |
-| 2026-12-16 | 1.9 | Issue #129: プロセス強制終了で `STARTED` のまま残った実行の扱いを追記（§3 #3a・§5 の是正手順。是正の前に ECS タスクの停止を確かめる（`STOPPED` または `MISSING`）、`ABANDONED` ではなく `FAILED` にする、Step 実行も直す、残骸のせいで失敗した別の実行も1件ずつリスタートする）／システムテスト観点に残骸→是正→リスタートを追加／基本設計書 1.5 版への追従 |
+| 2026-12-16 | 1.9 | Issue #129: プロセス強制終了で `STARTED` のまま残った実行の扱いを追記（§3 #3a・§5 の是正手順。是正の前に ECS タスクの停止を確かめる（`STOPPED` または `MISSING`）、`ABANDONED` ではなく `FAILED` にする、Step 実行も直す、`MISSING` のときは動いているタスクの列挙も行う、残骸のせいで失敗した別の実行も古い順に1件ずつリスタートし、訂正実行済みの対象日の古い JobInstance は流し直さない、定時実行と重ねない）／システムテスト観点に残骸→是正→リスタートを追加／基本設計書 1.5 版への追従 |
