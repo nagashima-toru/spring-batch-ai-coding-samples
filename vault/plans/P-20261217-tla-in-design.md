@@ -1,6 +1,6 @@
 ---
 id: P-20261217-tla-in-design
-status: approved
+status: done
 ---
 # ゴール
 
