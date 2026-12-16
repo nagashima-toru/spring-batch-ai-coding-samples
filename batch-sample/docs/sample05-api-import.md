@@ -22,7 +22,8 @@
 - `sample05.01ImportStep`：API 取込（`RestApiPagingItemReader`）または `inputFile` の JSON 読込
   （`JsonItemReaderFactory`）から取り込む。入力チェックと UPSERT は両方で共通。
   - 取得件数は、取込 Step の Reader が返した null 以外の件のうち、コミット済みのチャンクに含まれる件数（＝書込件数＋入力チェック・書込で Skip した件数）とする。
-  - batch-core の `CountingItemStreamReader` が Reader（`RestApiPagingItemReader`、`inputFile` 指定時は `JsonItemReaderFactory` の Reader）を包んで数え、チャンクのコミットごとに Step の ExecutionContext の `sample05UserReadCounter.item.count` に保存する。リスタート時はこの値を引き継いで続きから数えるため、前回の件数に足し込まない。
+  - Reader（`RestApiPagingItemReader`、`inputFile` 指定時は `JsonItemReaderFactory` の Reader）は `saveState(false)` にし、batch-core の `ResumeKeyCheckingItemReader`（名前 `sample05UserResume`）で包む。リスタートでは再開位置のユーザーの ID を照合し、前回の実行からリスタートまでに API の前のページでユーザーが増減していたら、読み飛ばさずに異常終了する（Issue #135。architecture.md §6.1）。
+  - batch-core の `CountingItemStreamReader` がさらに外側で包んで数え、チャンクのコミットごとに Step の ExecutionContext の `sample05UserReadCounter.item.count` に保存する。リスタート時はこの値を引き継いで続きから数えるため、前回の件数に足し込まない。
   - Step の終了時（状態を問わない）に、この件数を Job の ExecutionContext の `apiUserReadCount` に保存する（前回の値は上書きする）。値が無い時は0件とし、COMPLETED なのに無い時（設定の誤り）は警告ログを出す。
   - 終端を確かめる null の読込は数えないため、最後のチャンクのコミット後に停止・失敗しても取得件数は変わらない。Issue #81 の経緯：以前は終端の読込1件を COMPLETED の時だけ差し引いており、最後のチャンクのコミット後に STOPPED・FAILED で終わると1件多くなったため、終端の読込を差し引く推定をやめた。
   - 読込時の例外は Skip しない（`CumulativeBusinessSkipPolicy` が Skip するのは `BusinessException`・`FlatFileParseException` だけで、Reader の例外は `SystemException` などになる）ため、Reader が返さなかった件は数え方に影響しない。
@@ -50,6 +51,7 @@
 - `JsonItemReaderFactory`：`inputFile` 指定時に保存済み JSON から取り込む（リプレイ）
 - `RetryableSystemException`：リトライを使い切った 5xx・接続エラーで異常終了する
 - `CountingItemStreamReader`：コミット済みの取得件数を数えて保存し、件数の突き合わせに使う
+- `ResumeKeyCheckingItemReader`：リスタートで再開位置のユーザーを照合し、入力の増減による読み飛ばしを防ぐ（Issue #135）
 - `CumulativeBusinessSkipPolicy`：入力チェックの Skip 上限をリスタートをまたいだ累計で判定する（Issue #128。architecture.md §5.2）
 - `TableCountCheckTasklet`：件数 API の件数と取得件数の突き合わせ（`sample05.02CountCheckStep`）
 

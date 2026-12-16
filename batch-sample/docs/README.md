@@ -38,6 +38,7 @@ implementation Skill の「最重要ルール」表にある基盤部品ごと�
 | `FixedLengthItemWriterFactory` | `job03_file_export` / `Sample03JobConfig`（`format=fixed` の固定長出力） |
 | `RestApiPagingItemReader` | `job05_api_import` / `Sample05JobConfig` |
 | `CountingItemStreamReader` | `job05_api_import` / `Sample05JobConfig`（件数 API と突き合わせる取得件数） |
+| `ResumeKeyCheckingItemReader` | `job01_csv_import` / `Sample01JobConfig`、`job02_fixedlength_import` / `Sample02JobConfig`、`job05_api_import` / `Sample05JobConfig`、`job_announcement_notify` / `AnnouncementNotifyJobConfig`（続きから再開する Step。再開位置の要素の業務キーを照合する） |
 | `ValidatingItemProcessorBase` | `job01_csv_import` / `CustomerItemProcessor`、`job02_fixedlength_import` / `ProductItemProcessor`、`job_order_daily_sales` / `OrderItemProcessor` |
 | `BusinessSkipPolicy` | `job_order_daily_sales` / `OrderDailySalesJobConfig`（リスタートで取込を先頭からやり直す Step） |
 | `CumulativeBusinessSkipPolicy` | `job01_csv_import` / `Sample01JobConfig`、`job02_fixedlength_import` / `Sample02JobConfig`、`job05_api_import` / `Sample05JobConfig`、`job_announcement_notify` / `AnnouncementNotifyJobConfig`（続きから再開する Step。Skip 上限をリスタートをまたいだ累計で判定） |

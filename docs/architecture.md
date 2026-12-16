@@ -116,11 +116,13 @@ com.example.batch.sample/
   Spring Batch は Skip 件数を Step の実行（StepExecution）ごとに数え、リスタートで 0 に戻す。そのため、
   続きから再開する Chunk Step で前回の件数を引き継がないと、上限を超える不正レコードを含む入力でも、
   上限で異常終了した後のリスタートで残りを取り込んで完走できてしまう（Issue #128）
-  - 続きから再開する Chunk Step（Reader が読取位置を `ExecutionContext` に保存する。§6.1）は
+  - 続きから再開する Chunk Step（Reader が読取位置を `ExecutionContext` に保存する。`ResumeKeyCheckingItemReader` で
+    包んだ Reader を含む。§6.1）は
     `CumulativeBusinessSkipPolicy` を使う。コミット済みのチャンクで Skip した件数の累計を、読取位置と同じく
     Step の `ExecutionContext` に保存してリスタートで引き継ぎ、今回の件数と合計して上限と比べる。
     `skipPolicy` に加えて `stream`・`listener` にも登録する（登録漏れは最初の Skip 判定か最初のコミットで例外にする）
-  - リスタートで Step を先頭からやり直す Chunk Step（Reader の `saveState(false)` 等）は `BusinessSkipPolicy` を使う。
+  - リスタートで Step を先頭からやり直す Chunk Step（Reader が読取位置を保存しない。`ResumeKeyCheckingItemReader` で
+    包まずに `saveState(false)` にした Reader 等）は `BusinessSkipPolicy` を使う。
     前回 Skip した行を今回も読み直して Skip するため、累計すると二重に数える
   - パーティション分割した Step では `CumulativeBusinessSkipPolicy` を使わない（1インスタンスが1つの StepExecution の
     状態を持つため）
@@ -162,6 +164,27 @@ com.example.batch.sample/
 
 - Spring Batch のリスタート機構を標準とする。失敗ジョブを**同一 JobParameters で再実行**すると、失敗した Step から（Chunk Step は処理済みチャンクの続きから）再開される
 - Reader は状態を `ExecutionContext` に保存できる実装（`FlatFileItemReader` / `MyBatisCursorItemReader` 等）を使用する
+- **続きから再開する Chunk Step の Reader は `ResumeKeyCheckingItemReader`（batch-core）で包み、再開位置の要素の業務キーを照合する**。
+  標準の Reader は「何件目まで読んだか」だけを保存するため、リスタートまでに再開位置より前の入力が増減すると
+  （処理済みの行を消した、対象のユーザーが退会した等）、未処理の要素を黙って読み飛ばす（Issue #135）
+  - 委譲先の Reader は `saveState(false)` にし、位置合わせはすべてこの部品が行う（委譲先が保存した位置と二重に読み飛ばさない）
+  - コミットのたびに最後に読めた要素の位置と業務キーを Step の `ExecutionContext` に保存する。リスタートでは先頭から
+    読み直して再開位置の要素のキーを照合し、違う・入力が短い場合は Step を異常終了させる（読み飛ばすより止める）
+  - 止まった後は、入力を元に戻してリスタートするか、業務パラメータを変えて先頭から実行し直す。
+    再開位置より前の行をその場で直す（行数を変えない）、再開位置より後ろに行を足す変更は照合を通る。
+    再開位置の行そのもの（前回 Skip した不正行）を直すとキーが変わるため照合を通らない
+  - キーには要素を一意に表す業務キーを使う。業務キーを持たない要素（パースできなかった行は行の内容のハッシュ、
+    業務キーが空の行は決まった値）は一意とは限らないため、その位置で止まった場合は、それより前で最後に業務キーを
+    持っていた要素（アンカー）も照合する。照合のため、リスタートでは再開位置まで要素を読み直してマッピングする
+    （標準の読み飛ばしより遅い）
+- **後続の Step や Job の終了処理で使う値は、その値を作った Step の `ExecutionContext` に書く**（Job の
+  `ExecutionContext` に書かない）。Step の `ExecutionContext` はその Step のコミットと同じトランザクションで保存されるが、
+  Job の `ExecutionContext` は Step の終了後に別に保存されるため、その間にプロセスが落ちると値が失われ、
+  完了済みの Step はリスタートで再実行されないため取り戻せない（Issue #136）。読む側は
+  `JobRepository` からその Step の実行の `ExecutionContext` を読む（Step がコミット後・完了の記録前に落ちて
+  再実行されうる場合は、最後の実行だけでなく全実行の値を合わせる）
+  - 既存の §5.3 の Skip 累計（`CumulativeBusinessSkipPolicy`）とサンプル05の取得件数は Job の `ExecutionContext` に
+    書いており、同じ窓が残っている（未対応）
 - **成功済みジョブの同一パラメータ再実行はエラーになる**のが正しい挙動（誤操作防止）。意図的な再処理は業務パラメータ（処理対象日等）を変えて実行する
 
 ### 6.2 冪等性

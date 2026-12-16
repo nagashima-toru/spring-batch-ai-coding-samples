@@ -12,6 +12,7 @@ import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.batch.infrastructure.item.file.FlatFileItemReader;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +25,7 @@ import com.example.batch.core.exception.ErrorRecordSkipListener;
 import com.example.batch.core.execution.DuplicateRunPreventingJobExecutionListener;
 import com.example.batch.core.execution.JobParametersValidators;
 import com.example.batch.core.item.CsvItemReaderFactory;
+import com.example.batch.core.item.ResumeKeyCheckingItemReader;
 import com.example.batch.core.listener.LoggingJobExecutionListener;
 import com.example.batch.core.listener.LoggingStepExecutionListener;
 import com.example.batch.sample.common.SampleProperties;
@@ -48,6 +50,9 @@ public class Sample01JobConfig {
     /** ジョブ名（spring.batch.job.name で指定する値）。 */
     public static final String JOB_NAME = "sample01CsvImportJob";
 
+    /** 再開位置の照合に使う名前（Step の ExecutionContext のキー {@code sample01CustomerResume.position} 等）。 */
+    public static final String CUSTOMER_RESUME_NAME = "sample01CustomerResume";
+
     @Bean
     public Job sample01CsvImportJob(JobRepository jobRepository, Step sample01ImportStep,
             LoggingJobExecutionListener loggingJobExecutionListener,
@@ -62,7 +67,7 @@ public class Sample01JobConfig {
 
     @Bean
     public Step sample01ImportStep(JobRepository jobRepository, PlatformTransactionManager transactionManager,
-            FlatFileItemReader<CustomerCsvRecord> sample01CustomerReader,
+            ItemStreamReader<CustomerCsvRecord> sample01CustomerReader,
             CustomerItemProcessor sample01CustomerProcessor,
             MyBatisBatchItemWriter<Customer> sample01CustomerWriter,
             ErrorRecordSkipListener<CustomerCsvRecord, Customer> sample01ErrorRecordSkipListener,
@@ -88,10 +93,14 @@ public class Sample01JobConfig {
 
     @Bean
     @StepScope
-    public FlatFileItemReader<CustomerCsvRecord> sample01CustomerReader(
+    public ItemStreamReader<CustomerCsvRecord> sample01CustomerReader(
             @Value("#{jobParameters['inputFile']}") String inputFile) {
-        return CsvItemReaderFactory.create("sample01CustomerReader", new FileSystemResource(inputFile),
-                CustomerCsvRecord.class, StandardCharsets.UTF_8, 1, "customerCode", "name", "email");
+        FlatFileItemReader<CustomerCsvRecord> delegate = CsvItemReaderFactory.create("sample01CustomerReader",
+                new FileSystemResource(inputFile), CustomerCsvRecord.class, StandardCharsets.UTF_8, 1,
+                "customerCode", "name", "email");
+        // 位置合わせは ResumeKeyCheckingItemReader が行う（再開位置の行のキーを照合する。architecture.md §6.1）
+        delegate.setSaveState(false);
+        return new ResumeKeyCheckingItemReader<>(CUSTOMER_RESUME_NAME, delegate, CustomerCsvRecord::customerCode);
     }
 
     @Bean

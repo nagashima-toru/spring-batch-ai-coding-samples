@@ -5,6 +5,9 @@
 ## デモする機能
 
 - 基盤部品によるCSV読取（`CsvItemReaderFactory`、リスタート対応）
+  - リスタートでは再開位置の行の顧客コードを照合する（`ResumeKeyCheckingItemReader`）。前回の実行からリスタートまでに
+    処理済みの行を消す・前に行を足すと、行を読み飛ばさずに異常終了する。再開位置より前の不正な行をその場で直す、
+    末尾に行を足すのはそのまま続きから読める（Issue #135。architecture.md §6.1）
 - Bean Validation ＋ 業務チェック（`ValidatingItemProcessorBase` 継承）
 - 業務エラーのみ Skip（`CumulativeBusinessSkipPolicy`）とエラーレコード退避（`ErrorRecordSkipListener`）
   - Skip 上限はリスタートをまたいだ累計で判定する。上限で異常終了した後に同じパラメータでリスタートしても、前回の Skip 件数を引き継ぐため、上限を超える不正行を含むファイルは取り込まれない（Issue #128。architecture.md §5.2）

@@ -12,6 +12,7 @@ import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.batch.infrastructure.item.file.FlatFileItemReader;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -24,6 +25,7 @@ import com.example.batch.core.exception.ErrorRecordSkipListener;
 import com.example.batch.core.execution.DuplicateRunPreventingJobExecutionListener;
 import com.example.batch.core.execution.JobParametersValidators;
 import com.example.batch.core.item.FixedLengthItemReaderFactory;
+import com.example.batch.core.item.ResumeKeyCheckingItemReader;
 import com.example.batch.core.listener.LoggingJobExecutionListener;
 import com.example.batch.core.listener.LoggingStepExecutionListener;
 import com.example.batch.sample.common.SampleProperties;
@@ -48,6 +50,9 @@ public class Sample02JobConfig {
     /** ジョブ名。 */
     public static final String JOB_NAME = "sample02FixedLengthImportJob";
 
+    /** 再開位置の照合に使う名前（Step の ExecutionContext のキー {@code sample02ProductResume.position} 等）。 */
+    public static final String PRODUCT_RESUME_NAME = "sample02ProductResume";
+
     /** 入力ファイルの文字コード（レガシー連携想定で Shift_JIS）。 */
     private static final Charset FILE_CHARSET = Charset.forName("Shift_JIS");
 
@@ -65,7 +70,7 @@ public class Sample02JobConfig {
 
     @Bean
     public Step sample02ImportStep(JobRepository jobRepository, PlatformTransactionManager transactionManager,
-            FlatFileItemReader<ProductFixedRecord> sample02ProductReader,
+            ItemStreamReader<ProductFixedRecord> sample02ProductReader,
             ProductItemProcessor sample02ProductProcessor,
             MyBatisBatchItemWriter<Product> sample02ProductWriter,
             ErrorRecordSkipListener<ProductFixedRecord, Product> sample02ErrorRecordSkipListener,
@@ -91,12 +96,15 @@ public class Sample02JobConfig {
 
     @Bean
     @StepScope
-    public FlatFileItemReader<ProductFixedRecord> sample02ProductReader(
+    public ItemStreamReader<ProductFixedRecord> sample02ProductReader(
             @Value("#{jobParameters['inputFile']}") String inputFile) {
-        return FixedLengthItemReaderFactory.create("sample02ProductReader", new FileSystemResource(inputFile),
-                ProductFixedRecord.class, FILE_CHARSET,
+        FlatFileItemReader<ProductFixedRecord> delegate = FixedLengthItemReaderFactory.create("sample02ProductReader",
+                new FileSystemResource(inputFile), ProductFixedRecord.class, FILE_CHARSET,
                 new String[] {"productCode", "productName", "price"},
                 new int[] {8, 20, 8});
+        // 位置合わせは ResumeKeyCheckingItemReader が行う（再開位置の行のキーを照合する。architecture.md §6.1）
+        delegate.setSaveState(false);
+        return new ResumeKeyCheckingItemReader<>(PRODUCT_RESUME_NAME, delegate, ProductFixedRecord::productCode);
     }
 
     @Bean

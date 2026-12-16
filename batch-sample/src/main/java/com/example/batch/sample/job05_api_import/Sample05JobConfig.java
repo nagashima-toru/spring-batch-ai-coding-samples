@@ -17,6 +17,7 @@ import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.infrastructure.item.ItemStreamReader;
+import org.springframework.batch.infrastructure.item.json.JsonItemReader;
 import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -32,6 +33,7 @@ import com.example.batch.core.http.BatchHttpClient;
 import com.example.batch.core.item.CountingItemStreamReader;
 import com.example.batch.core.item.JsonItemReaderFactory;
 import com.example.batch.core.item.RestApiPagingItemReader;
+import com.example.batch.core.item.ResumeKeyCheckingItemReader;
 import com.example.batch.core.listener.LoggingJobExecutionListener;
 import com.example.batch.core.listener.LoggingStepExecutionListener;
 import com.example.batch.core.tasklet.TableCountCheckTasklet;
@@ -73,11 +75,17 @@ public class Sample05JobConfig {
     /** ジョブ名。 */
     public static final String JOB_NAME = "sample05ApiImportJob";
 
-    /** API 取得用の委譲先 Reader の名前。読込位置の保存とリスタートに使われる（キーは {@code <名前>.read.count}）。 */
+    /** API 取得用の委譲先 Reader の名前。読込位置は保存しない（位置合わせは {@link #USER_RESUME_NAME}）。 */
     public static final String USER_READER_NAME = "sample05UserReader";
 
-    /** inputFile 指定時に使う委譲先の JSON 用 Reader の名前。読込位置の保存とリスタートに使われる。 */
+    /** inputFile 指定時に使う委譲先の JSON 用 Reader の名前。読込位置は保存しない。 */
     public static final String USER_JSON_READER_NAME = "sample05UserJsonReader";
+
+    /**
+     * 再開位置を照合する {@code ResumeKeyCheckingItemReader} の名前。Step の ExecutionContext のキー
+     * {@code sample05UserResume.position}・{@code sample05UserResume.last.key} に使われる。
+     */
+    public static final String USER_RESUME_NAME = "sample05UserResume";
 
     /**
      * 取得件数を数える {@code CountingItemStreamReader} の名前。
@@ -185,19 +193,26 @@ public class Sample05JobConfig {
             SampleProperties properties, @Value("#{jobParameters['inputFile']}") String inputFile) {
         ItemStreamReader<ApiUserResponse> delegate;
         if (InputSourceDecider.isFileInput(inputFile)) {
-            delegate = JsonItemReaderFactory.create(USER_JSON_READER_NAME, new FileSystemResource(inputFile),
-                    ApiUserResponse.class);
+            JsonItemReader<ApiUserResponse> jsonReader = JsonItemReaderFactory.create(USER_JSON_READER_NAME,
+                    new FileSystemResource(inputFile), ApiUserResponse.class);
+            jsonReader.setSaveState(false);
+            delegate = jsonReader;
         } else {
             SampleProperties.Job05.Api api = properties.job05().api();
             Map<String, String> authHeader = Map.of("Authorization", "Bearer " + api.token());
-            delegate = new RestApiPagingItemReader<>(USER_READER_NAME,
+            RestApiPagingItemReader<ApiUserResponse> apiReader = new RestApiPagingItemReader<>(USER_READER_NAME,
                     page -> batchHttpClient.get(api.baseUrl() + "/users?page={page}&size={size}",
                             new ParameterizedTypeReference<List<ApiUserResponse>>() {
                             }, authHeader, page, api.pageSize()),
                     api.pageSize());
+            apiReader.setSaveState(false);
+            delegate = apiReader;
         }
-        // 取得件数（コミット済みの件数）を数えるため包む。読込位置は委譲先が引き続き保存する
-        return new CountingItemStreamReader<>(USER_READ_COUNTER_NAME, delegate);
+        // 位置合わせは ResumeKeyCheckingItemReader が行う（再開位置のユーザーの ID を照合する。architecture.md §6.1）。
+        // 取得件数（コミット済みの件数）を数えるため、さらに外側で包む
+        ResumeKeyCheckingItemReader<ApiUserResponse> resume =
+                new ResumeKeyCheckingItemReader<>(USER_RESUME_NAME, delegate, ApiUserResponse::userId);
+        return new CountingItemStreamReader<>(USER_READ_COUNTER_NAME, resume);
     }
 
     @Bean

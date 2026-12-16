@@ -12,6 +12,7 @@ import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.batch.core.configuration.annotation.StepScope;
 import org.springframework.context.annotation.Bean;
@@ -22,6 +23,7 @@ import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.exception.ErrorRecordSkipListener;
 import com.example.batch.core.execution.DuplicateRunPreventingJobExecutionListener;
 import com.example.batch.core.execution.JobParametersValidators;
+import com.example.batch.core.item.ResumeKeyCheckingItemReader;
 import com.example.batch.core.listener.LoggingJobExecutionListener;
 import com.example.batch.core.listener.LoggingStepExecutionListener;
 import com.example.batch.sample.common.SampleProperties;
@@ -33,7 +35,7 @@ import jakarta.validation.Validator;
  *
  * <p><b>デモする機能:</b> 未処理お知らせの一括取込（Tasklet）→ 通知区域の郵便番号展開不能チェック
  * （Tasklet）→ 通知対象ユーザーの抽出・検証・メール送信依頼登録（Chunk）→ 処理済み更新（Tasklet）
- * という Chunk＋Tasklet 混在ジョブ。Job レベル {@code ExecutionContext} を使った
+ * という Chunk＋Tasklet 混在ジョブ。完了済みの Step2 の {@code ExecutionContext} を読む
  * リスタート安全な追加警告判定（{@link RegionErrorWarningJobExecutionListener}）も実装する。</p>
  *
  * <p>詳細設計書: docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md</p>
@@ -50,6 +52,12 @@ public class AnnouncementNotifyJobConfig {
 
     /** ジョブ名（spring.batch.job.name で指定する値）。 */
     public static final String JOB_NAME = "announcementNotifyJob";
+
+    /** Step2（区域展開チェック）の Step 名。区域エラーの警告判定で Step2 の実行を探すのに使う。 */
+    static final String REGION_CHECK_STEP_NAME = "announcementNotify.02RegionCheckStep";
+
+    /** Step3 の再開位置を照合する Reader の名前（Step の ExecutionContext のキーに使われる）。 */
+    static final String NOTIFY_TARGET_RESUME_NAME = "notifyTargetResume";
 
     @Bean
     public Job announcementNotifyJob(JobRepository jobRepository,
@@ -92,7 +100,7 @@ public class AnnouncementNotifyJobConfig {
             PlatformTransactionManager transactionManager,
             AnnouncementRegionCheckTasklet announcementRegionCheckTasklet,
             LoggingStepExecutionListener loggingStepExecutionListener) {
-        return new StepBuilder("announcementNotify.02RegionCheckStep", jobRepository)
+        return new StepBuilder(REGION_CHECK_STEP_NAME, jobRepository)
                 .tasklet(announcementRegionCheckTasklet, transactionManager)
                 .listener(loggingStepExecutionListener)
                 .build();
@@ -107,7 +115,7 @@ public class AnnouncementNotifyJobConfig {
     @Bean
     public Step announcementNotifyRegisterMailStep(JobRepository jobRepository,
             PlatformTransactionManager transactionManager,
-            MyBatisCursorItemReader<NotifyCandidate> notifyTargetReader,
+            ItemStreamReader<NotifyCandidate> notifyTargetReader,
             NotifyCandidateItemProcessor notifyCandidateProcessor,
             MyBatisBatchItemWriter<MailSend> announcementNotifyMailWriter,
             ErrorRecordSkipListener<NotifyCandidate, MailSend> announcementNotifyErrorRecordSkipListener,
@@ -132,14 +140,17 @@ public class AnnouncementNotifyJobConfig {
     }
 
     @Bean
-    public MyBatisCursorItemReader<NotifyCandidate> notifyTargetReader(SqlSessionFactory sqlSessionFactory) {
+    public ItemStreamReader<NotifyCandidate> notifyTargetReader(SqlSessionFactory sqlSessionFactory) {
         MyBatisCursorItemReader<NotifyCandidate> reader = new MyBatisCursorItemReaderBuilder<NotifyCandidate>()
                 .sqlSessionFactory(sqlSessionFactory)
                 .queryId("com.example.batch.sample.job_announcement_notify.NotifyTargetMapper.selectNotifyTargets")
                 .build();
-        // ExecutionContext の状態保存キーを明示する（既定はクラス短縮名。Reader 追加時のキー衝突を予防）
         reader.setName("notifyTargetReader");
-        return reader;
+        // 位置合わせは ResumeKeyCheckingItemReader が行う。再開位置の行が前回と同じお知らせ・ユーザーかを照合し、
+        // 前の行が増減していたら止める（Issue #135。architecture.md §6.1）
+        reader.setSaveState(false);
+        return new ResumeKeyCheckingItemReader<>(NOTIFY_TARGET_RESUME_NAME, reader,
+                candidate -> candidate.announcementId() + ":" + candidate.userId());
     }
 
     @Bean
@@ -185,7 +196,7 @@ public class AnnouncementNotifyJobConfig {
     }
 
     @Bean
-    public RegionErrorWarningJobExecutionListener regionErrorWarningJobExecutionListener() {
-        return new RegionErrorWarningJobExecutionListener();
+    public RegionErrorWarningJobExecutionListener regionErrorWarningJobExecutionListener(JobRepository jobRepository) {
+        return new RegionErrorWarningJobExecutionListener(jobRepository, REGION_CHECK_STEP_NAME);
     }
 }

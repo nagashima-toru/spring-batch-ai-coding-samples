@@ -11,19 +11,22 @@ import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 /**
  * ANNOUNCE-001 Step2: 通知区域が郵便番号マスタに1件も展開できないお知らせをエラーへ更新する Tasklet。
  *
- * <p>更新件数は本 Step（Tasklet）の {@code StepExecution} ではなく
- * <b>Job レベルの {@code ExecutionContext}</b> へ記録する。Tasklet Step は一度 {@code COMPLETED}
- * すると既定でリスタート時に再実行されないため、Step レベルの {@code ExecutionContext} に記録すると
- * 後続 Step の失敗によるリスタート実行では値が失われ、{@link RegionErrorWarningJobExecutionListener}
- * が警告判定できなくなる。Job レベルの {@code ExecutionContext} はリスタート時に前回実行分から
- * 引き継がれるため、この問題を回避できる（詳細設計書 §2 Step2・§5。設計レビューで検出・反映）。</p>
+ * <p>更新件数は本 Step の {@code ExecutionContext}（Step レベル）へ記録する。Tasklet Step は
+ * お知らせの更新と同じトランザクションの中で Step の {@code ExecutionContext} を保存するため、
+ * 「お知らせは '9' に更新されたが件数は残っていない」状態が起きない。Job レベルの
+ * {@code ExecutionContext} は Step が終わった後に別に保存されるので、その間にプロセスが落ちると
+ * 件数だけが失われ、リスタート後に警告が出なかった（Issue #136）。</p>
+ *
+ * <p>Step2 は一度 {@code COMPLETED} するとリスタートで再実行されないため、警告の判定は
+ * {@link RegionErrorWarningJobExecutionListener} が JobInstance の最後の Step2 の実行から
+ * 件数を読んで行う（詳細設計書 §2 Step2・§5）。</p>
  */
 public class AnnouncementRegionCheckTasklet implements Tasklet {
 
     private static final Logger log = LoggerFactory.getLogger(AnnouncementRegionCheckTasklet.class);
 
-    /** Job レベル ExecutionContext に区域展開不能件数を記録するキー。 */
-    static final String JOB_CONTEXT_KEY_REGION_ERROR_COUNT = "regionErrorCount";
+    /** Step レベル ExecutionContext に区域展開不能件数を記録するキー。 */
+    static final String STEP_CONTEXT_KEY_REGION_ERROR_COUNT = "regionErrorCount";
 
     private final AnnouncementMapper announcementMapper;
 
@@ -35,10 +38,9 @@ public class AnnouncementRegionCheckTasklet implements Tasklet {
     public RepeatStatus execute(StepContribution contribution, ChunkContext chunkContext) {
         int regionErrorCount = announcementMapper.markRegionUnresolved();
 
-        ExecutionContext jobContext = chunkContext.getStepContext().getStepExecution()
-                .getJobExecution().getExecutionContext();
-        int accumulated = jobContext.getInt(JOB_CONTEXT_KEY_REGION_ERROR_COUNT, 0) + regionErrorCount;
-        jobContext.putInt(JOB_CONTEXT_KEY_REGION_ERROR_COUNT, accumulated);
+        // お知らせの更新と同じトランザクションで保存される（TaskletStep がコミット前に保存する）
+        ExecutionContext stepContext = chunkContext.getStepContext().getStepExecution().getExecutionContext();
+        stepContext.putInt(STEP_CONTEXT_KEY_REGION_ERROR_COUNT, regionErrorCount);
 
         if (regionErrorCount > 0) {
             log.warn("通知区域が郵便番号に展開できないお知らせを検出しました: 件数={}", regionErrorCount);
