@@ -3,6 +3,7 @@ package com.example.batch.core.exception;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.UncheckedIOException;
@@ -18,6 +19,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.ExitStatus;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.item.Chunk;
 import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
@@ -220,7 +222,7 @@ class ErrorRecordSkipListenerTest {
     }
 
     @Test
-    void 書込の失敗でロールバックし次のトランザクションがコミットした場合＿持ち越した行をそこで書く() throws Exception {
+    void 書込の失敗でロールバックし書き直しのチャンクが始まった場合＿持ち越した行をすぐ書く() throws Exception {
         Path errorFile = tempDir.resolve("skipped.txt");
         var listener = startedListener(errorFile);
 
@@ -236,11 +238,27 @@ class ErrorRecordSkipListenerTest {
             listener.onSkipInWrite("R1", new BusinessException("重複"));
             status.setRollbackOnly();
         });
-        // 書き直し2件目: 成功してコミット
-        tx.executeWithoutResult(status -> listener.beforeChunk(new Chunk<>()));
         listener.afterStep(stepExecution(BatchStatus.COMPLETED));
 
-        assertThat(Files.readAllLines(errorFile)).containsExactly("R1\t重複", "A001\t不正1");
+        assertThat(Files.readAllLines(errorFile)).containsExactly("A001\t不正1", "R1\t重複");
+    }
+
+    @Test
+    void Stepの終了時に持ち越した行を書けない場合＿Stepを失敗にする() throws Exception {
+        Path errorFile = tempDir.resolve("dir");
+        Files.createDirectories(errorFile);
+        var listener = startedListener(errorFile);
+        tx.executeWithoutResult(status -> {
+            listener.onSkipInProcess("A001", new BusinessException("不正1"));
+            status.setRollbackOnly();
+        });
+        StepExecution step = stepExecution(BatchStatus.COMPLETED);
+
+        ExitStatus exitStatus = listener.afterStep(step);
+
+        assertThat(exitStatus).isNotNull();
+        assertThat(exitStatus.getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
+        verify(step).setStatus(BatchStatus.FAILED);
     }
 
     @Test
@@ -286,7 +304,7 @@ class ErrorRecordSkipListenerTest {
     }
 
     @Test
-    void listenerに登録されていない場合＿Skipしたチャンクのコミットで例外にする() {
+    void listenerに登録されていない場合＿トランザクションの中のSkipで例外にする() {
         Path errorFile = tempDir.resolve("skipped.txt");
         var listener = new ErrorRecordSkipListener<String, String>(errorFile, r -> r, r -> r);
 
