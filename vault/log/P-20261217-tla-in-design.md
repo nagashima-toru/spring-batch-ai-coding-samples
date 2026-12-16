@@ -26,3 +26,4 @@
 - 2026-12-17 08:05 T-07 todo→doing attempt=1
 - 2026-12-17 08:12 T-07 worktree path=/home/claude/spring-batch-ai-coding-samples/.claude/worktrees/agent-p1217-t07 branch=worktree-agent-p1217-t07 plan_head=da87575704ba80f3263cec80cba01e4f80c15294
 - 2026-12-17 08:12 T-07 doing→review attempt=1 creator=sonnet
+- 2026-12-17 08:17 T-07 review→doing attempt=2 verifier=sonnet /code-review の [Must] 指摘: docs/tla/restart-resume/ResumeByPosition.tla の Mutate 
