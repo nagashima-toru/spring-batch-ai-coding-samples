@@ -71,7 +71,9 @@ public class LoggingJobExecutionListener implements JobExecutionListener {
             if (jobExecution.getStatus() == BatchStatus.COMPLETED && isWarning(jobExecution)
                     && ExitStatus.COMPLETED.getExitCode().equals(jobExecution.getExitStatus().getExitCode())) {
                 jobExecution.setExitStatus(BatchExitCodes.COMPLETED_WITH_WARNING);
-                log.warn("Skipが発生したため警告終了とします: skipCount={}", skipCount);
+                // 前回の実行でだけ Skip した場合は今回の skipCount が 0 になるため、リスタートをまたいだ累計も出す
+                log.warn("Skipが発生したため警告終了とします: skipCount={} cumulativeSkipCount={}",
+                        skipCount, cumulativeSkipCount(jobExecution));
             }
 
             log.info("ジョブ終了: jobName={} executionId={} status={} exitCode={} "
@@ -104,17 +106,22 @@ public class LoggingJobExecutionListener implements JobExecutionListener {
         long currentSkipCount = jobExecution.getStepExecutions().stream()
                 .mapToLong(StepExecution::getSkipCount)
                 .sum();
-        return currentSkipCount > 0 || hasCumulativeSkip(jobExecution);
+        return currentSkipCount > 0 || cumulativeSkipCount(jobExecution) > 0;
     }
 
-    private static boolean hasCumulativeSkip(JobExecution jobExecution) {
+    /**
+     * {@link CumulativeBusinessSkipPolicy} が Job の ExecutionContext に書いた Step ごとの累計（前回までの実行を含む）の
+     * 合計を返す。同ポリシーを使わないジョブでは 0。
+     */
+    private static long cumulativeSkipCount(JobExecution jobExecution) {
+        long total = 0;
         for (Map.Entry<String, Object> entry : jobExecution.getExecutionContext().entrySet()) {
             if (entry.getKey().startsWith(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX)
-                    && entry.getValue() instanceof Number count && count.longValue() > 0) {
-                return true;
+                    && entry.getValue() instanceof Number count) {
+                total += count.longValue();
             }
         }
-        return false;
+        return total;
     }
 
     private long elapsedMillis(JobExecution jobExecution) {

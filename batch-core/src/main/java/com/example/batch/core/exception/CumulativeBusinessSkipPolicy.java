@@ -44,6 +44,9 @@ import org.springframework.batch.infrastructure.item.ItemStream;
  *     .build();
  * }</pre>
  *
+ * <p><b>拡張ポイント:</b> Skip 対象例外を追加したい場合は {@link #isSkippable(Throwable)} を
+ * オーバーライドする（{@link BusinessSkipPolicy} と同じ）。</p>
+ *
  * <p><b>使ってはいけない Step:</b></p>
  * <ul>
  *   <li>リスタートで Step を先頭からやり直す Step（Reader の {@code saveState(false)} 等）。前回 Skip した行を今回も
@@ -114,7 +117,8 @@ public class CumulativeBusinessSkipPolicy extends BusinessSkipPolicy
                     "CumulativeBusinessSkipPolicy が stream と listener に登録されていません（StepBuilder の"
                             + " .stream(policy).listener(policy) が必要です）");
         }
-        // 負の件数（-1）は、書き込みエラーがSkip対象かを問い合わせるだけの呼び出し（上限判定ではない）。累計を足さない
+        // 負の件数（-1）は、件数を伴わない「Skip 対象か」の問い合わせ（書き込みエラー時のスキャン判定や、
+        // リスタート時に読取位置を合わせる途中の読込エラーで Spring Batch が呼ぶ）。上限判定ではないので累計を足さない
         return super.shouldSkip(t, skipCount < 0 ? skipCount : previousSkipCount + skipCount);
     }
 
