@@ -17,6 +17,11 @@ target/
 *.log
 tmp/
 
+# TLC（TLA+ のモデル検査）の作業ファイル・反例の出力
+states/
+*_TTrace_*
+tla2tools*.jar
+
 # ローカル環境設定（機密情報はコミット禁止）
 .env
 application-local-secret.yml
