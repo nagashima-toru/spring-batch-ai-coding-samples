@@ -44,6 +44,10 @@
         <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <jib-maven-plugin.version>3.5.2</jib-maven-plugin.version>
+        <!-- null 安全の静的検査（JSpecify の注釈を NullAway が検査する。docs/coding-standards.md §1.1） -->
+        <error-prone.version>2.54.0</error-prone.version>
+        <nullaway.version>0.14.4</nullaway.version>
+        <nullaway.level>ERROR</nullaway.level>
 
         <!-- カバレッジ閾値（命令カバレッジ） -->
         <jacoco.coverage.minimum>0.80</jacoco.coverage.minimum>
@@ -91,6 +95,40 @@
                             <goal>integration-test</goal>
                             <goal>verify</goal>
                         </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 静的解析: NullAway（Error Prone のプラグイン）。@NullMarked のパッケージだけを検査し、
+                 本体のコンパイル（default-compile）にだけ掛ける。違反はビルドを止める（Error）。
+                 Error Prone の他の検査は対象外にして、null の検査だけを入れる。
+                 annotationProcessorPaths を指定すると javac はクラスパス上の注釈処理器を探さなくなるため、
+                 注釈処理器（spring-boot-configuration-processor など）を足す時はここに追加する -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-compile</id>
+                        <configuration>
+                            <compilerArgs combine.children="append">
+                                <arg>-XDcompilePolicy=simple</arg>
+                                <arg>--should-stop=ifError=FLOW</arg>
+                                <arg>-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:${nullaway.level} -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true</arg>
+                            </compilerArgs>
+                            <annotationProcessorPaths>
+                                <path>
+                                    <groupId>com.google.errorprone</groupId>
+                                    <artifactId>error_prone_core</artifactId>
+                                    <version>${error-prone.version}</version>
+                                </path>
+                                <path>
+                                    <groupId>com.uber.nullaway</groupId>
+                                    <artifactId>nullaway</artifactId>
+                                    <version>${nullaway.version}</version>
+                                </path>
+                            </annotationProcessorPaths>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

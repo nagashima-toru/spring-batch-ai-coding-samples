@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.jspecify.annotations.Nullable;
+
 import com.example.batch.core.exception.SystemException;
 
 /**
@@ -42,7 +44,7 @@ public final class TempOutputFile {
     private final Path tempDir;
     private final Path tempFile;
 
-    private TempOutputFile(Path outputFile, Path tempDirOrNull, String dirName) {
+    private TempOutputFile(Path outputFile, @Nullable Path tempDirOrNull, @Nullable String dirName) {
         Path absolute = outputFile.toAbsolutePath().normalize();
         Path fileName = absolute.getFileName();
         Path parent = absolute.getParent();

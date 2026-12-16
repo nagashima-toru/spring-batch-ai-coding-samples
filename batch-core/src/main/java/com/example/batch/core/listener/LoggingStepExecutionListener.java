@@ -3,6 +3,7 @@ package com.example.batch.core.listener;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.ExitStatus;
@@ -37,7 +38,7 @@ public class LoggingStepExecutionListener implements StepExecutionListener {
     }
 
     @Override
-    public ExitStatus afterStep(StepExecution stepExecution) {
+    public @Nullable ExitStatus afterStep(StepExecution stepExecution) {
         log.info("Step終了: stepName={} status={} readCount={} filterCount={} writeCount={} "
                         + "skipCount={} (read={} process={} write={}) commitCount={} rollbackCount={} elapsedMs={}",
                 stepExecution.getStepName(), stepExecution.getStatus(),

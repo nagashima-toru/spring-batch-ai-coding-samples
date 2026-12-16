@@ -3,6 +3,7 @@ package com.example.batch.core.http;
 import java.time.Duration;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.retry.RetryException;
 import org.springframework.core.retry.RetryPolicy;
@@ -83,8 +84,9 @@ public class BatchHttpClient {
      * @param responseType レスポンスボディの型
      * @param headers      追加ヘッダ（不要なら空Map）
      * @param uriVariables URIテンプレート変数
+     * @return レスポンスボディ（ボディが空なら null）
      */
-    public <T> T get(String uri, Class<T> responseType, Map<String, String> headers, Object... uriVariables) {
+    public <T> @Nullable T get(String uri, Class<T> responseType, Map<String, String> headers, Object... uriVariables) {
         return executeWithRetry("GET " + uri, () -> restClient.get()
                 .uri(uri, uriVariables)
                 .headers(h -> headers.forEach(h::add))
@@ -94,8 +96,10 @@ public class BatchHttpClient {
 
     /**
      * GET リクエストを送信しレスポンスボディを取得する（ジェネリクス型向け）。
+     *
+     * @return レスポンスボディ（ボディが空なら null）
      */
-    public <T> T get(String uri, ParameterizedTypeReference<T> responseType, Map<String, String> headers,
+    public <T> @Nullable T get(String uri, ParameterizedTypeReference<T> responseType, Map<String, String> headers,
             Object... uriVariables) {
         return executeWithRetry("GET " + uri, () -> restClient.get()
                 .uri(uri, uriVariables)
@@ -108,8 +112,9 @@ public class BatchHttpClient {
      * POST リクエストを送信しレスポンスボディを取得する。
      *
      * @param body リクエストボディ（JSON へシリアライズされる）
+     * @return レスポンスボディ（ボディが空なら null）
      */
-    public <T> T post(String uri, Object body, Class<T> responseType, Map<String, String> headers,
+    public <T> @Nullable T post(String uri, Object body, Class<T> responseType, Map<String, String> headers,
             Object... uriVariables) {
         return executeWithRetry("POST " + uri, () -> restClient.post()
                 .uri(uri, uriVariables)
@@ -119,7 +124,7 @@ public class BatchHttpClient {
                 .body(responseType));
     }
 
-    private <T> T executeWithRetry(String description, Retryable<T> call) {
+    private <T extends @Nullable Object> T executeWithRetry(String description, Retryable<T> call) {
         try {
             return retryTemplate.execute(new Retryable<>() {
                 @Override
@@ -141,7 +146,7 @@ public class BatchHttpClient {
         }
     }
 
-    private <T> T callAndTranslate(Retryable<T> call) {
+    private <T extends @Nullable Object> T callAndTranslate(Retryable<T> call) {
         try {
             return call.execute();
         } catch (RestClientResponseException e) {

@@ -2,6 +2,7 @@ package com.example.batch.sample.job05_api_import;
 
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.step.StepContribution;
@@ -41,13 +42,13 @@ public class ApiUserCountTasklet extends AbstractApiCallTasklet<ApiUserCountResp
     }
 
     @Override
-    protected ApiUserCountResponse callApi(BatchHttpClient client) {
+    protected @Nullable ApiUserCountResponse callApi(BatchHttpClient client) {
         return client.get(baseUrl + "/users/count", ApiUserCountResponse.class,
                 Map.of("Authorization", "Bearer " + token));
     }
 
     @Override
-    protected void handleResponse(ApiUserCountResponse response, StepContribution contribution) {
+    protected void handleResponse(@Nullable ApiUserCountResponse response, StepContribution contribution) {
         if (response == null) {
             throw new SystemException("件数APIのレスポンスが空です");
         }

@@ -2,7 +2,7 @@
 #
 # ./mvnw verify に以下が全て含まれる:
 #   - コンパイル / 単体テスト（Surefire） / 結合テスト（Failsafe + Testcontainers）
-#   - 静的解析（Checkstyle / SpotBugs）
+#   - 静的解析（Checkstyle / SpotBugs / NullAway）
 #   - カバレッジ閾値チェック（JaCoCo 命令カバレッジ80%）
 name: CI
 
