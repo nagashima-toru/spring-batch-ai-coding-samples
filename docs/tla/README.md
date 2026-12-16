@@ -142,7 +142,8 @@ Issue #74 の症状を再発見し、新たに Skip 上限の抜け道（Issue #
 | 構成 | 内容 | 期待する結果 |
 |---|---|---|
 | MC_region_current | 件数を Job の `ExecutionContext` に持つ（Issue #136 の前） | WarnIfRegionError 違反（区域エラーがあるのに終了コード0） |
-| MC_region_fix | 件数を Step2 の `ExecutionContext` に持つ | 違反なし |
+| MC_region_fix | 件数を Step2 の `ExecutionContext` に実行ごとに上書きで保存し、全実行の合計で読む（Issue #136・PR #137 の実装どおり。Step2 がコミット後・完了の記録前に落ちて再実行される場合を含む）。WarnIfRegionError と NoFalseWarn（区域エラーが無いのに警告にならない）を検査 | 違反なし |
+| MC_region_none | MC_region_fix と同じ形で、区域エラーが起きない（`Unresolvable = FALSE`）。区域エラーが無い時に警告にならないこと（NoFalseWarn）を確かめる | 違反なし |
 
 ## 5. 見つけた不具合
 

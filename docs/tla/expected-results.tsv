@@ -36,3 +36,4 @@ docs/projects/order-daily-sales/tla/blind/MC_L.cfg	Property:RestartRecovers
 docs/projects/order-daily-sales/tla/blind/MC_Ld.cfg	ok
 docs/projects/announcement-notification/tla/MC_region_current.cfg	Invariant:WarnIfRegionError
 docs/projects/announcement-notification/tla/MC_region_fix.cfg	ok
+docs/projects/announcement-notification/tla/MC_region_none.cfg	ok
