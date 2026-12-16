@@ -338,8 +338,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(stoppedImport.getStatus()).isEqualTo(BatchStatus.STOPPED);
         assertThat(stoppedImport.getWriteCount()).isEqualTo(5);
         assertThat(stoppedImport.getExecutionContext()
-                .getInt(ResumeKeyCheckingItemReader.positionKey(Sample05JobConfig.USER_RESUME_NAME)))
-                .isEqualTo(5);
+                .getLong(ResumeKeyCheckingItemReader.positionKey(Sample05JobConfig.USER_RESUME_NAME)))
+                .isEqualTo(5L);
         assertThat(stopped.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
 
         JobExecution restarted = jobOperator.restart(stopped);
