@@ -228,7 +228,7 @@ PostgreSQL が Seq Scan を選ぶ（実測で確認済み）。これはプラ�
   リラン前に当該 `JobExecution` を実行中でない状態へ是正する運用手順が必要。
   - 是正の前に、その実行の ECS タスクが止まっていること（`aws ecs describe-tasks` の `lastStatus` が `STOPPED`、またはタスクが返らず
     `failures[].reason` が `MISSING`。ECS は止まったタスクを1時間ほどしか返さない）を確かめる。タスク ID の見つけ方と、
-    ログが見つからない場合のやり方は ORDER-001 §5（プロセス強制終了後のリラン）の手順2と同じ（ジョブ名を `pointExpiryJob` に読み替える）。
+    ログが見つからない場合のやり方は ORDER-001 §5（`docs/projects/order-daily-sales/detail-design/ORDER-001.md` のプロセス強制終了後のリラン）の手順2と同じ（ジョブ名を `pointExpiryJob` に読み替える）。
     動いている実行を是正すると、次の起動が二重起動防止を通り、2つの実行が同時に動く（Issue #129）
   - 同一 `targetDate` でリスタートするため `FAILED` に是正する（`ABANDONED` にすると、同じ JobInstance は
     `JobInstanceAlreadyCompleteException` でリスタートできない）。実行中のままの `BATCH_STEP_EXECUTION` も同様に直す

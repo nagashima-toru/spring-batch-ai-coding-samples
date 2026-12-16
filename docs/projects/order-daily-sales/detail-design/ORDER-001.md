@@ -314,7 +314,7 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
   二重起動防止が以後のすべての起動（別の対象日の定時実行を含む）を失敗させる。次の手順で是正してからリスタートする
   1. **残骸を特定する**: `batch.BATCH_JOB_EXECUTION` を `batch.BATCH_JOB_INSTANCE` と結合し、`JOB_NAME = 'orderDailySalesJob'`
      かつ `STATUS IN ('STARTING', 'STARTED', 'STOPPING')` の `JOB_EXECUTION_ID` を得る
-  2. **その実行のプロセスが止まっていることを確かめる**: CloudWatch Logs で `jobExecutionId`（MDC。全ログに付く）が
+  2. **その実行のプロセスが止まっていることを確かめる**: CloudWatch Logs で `jobExecutionId`（MDC。ジョブ開始以降のログに付く）が
      その ID のログを探し、ログストリーム名（`batch/<コンテナ名>/<タスクID>`）からタスク ID を得る。
      `aws ecs describe-tasks --cluster batch-cluster --tasks <タスクID>` を実行し、`lastStatus` が `STOPPED` であるか、
      タスクが返らない（`failures[].reason` が `MISSING`）ことを確かめる。ECS は止まったタスクを1時間ほどしか返さないため、
