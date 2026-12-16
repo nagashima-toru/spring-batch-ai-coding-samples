@@ -358,8 +358,8 @@ class OrderDailySalesJobIT extends AbstractJobIT {
         assertThat(execution.getExitStatus().getExitCode()).isEqualTo("FAILED");
         assertThat(detailRows()).containsExactlyElementsOf(OLD_DETAIL);
         assertThat(salesRows()).containsExactlyElementsOf(OLD_SALES);
-        // 超過までの Skip 行はエラーファイルに残る
-        assertThat(errorLines(error)).isNotEmpty();
+        // 失敗したチャンクで Skip した行はエラーファイルに書かない（理由は WARN ログに出る。architecture.md §5.2）
+        assertThat(errorLines(error)).isEmpty();
     }
 
     @Test

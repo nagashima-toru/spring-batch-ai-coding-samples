@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ANNOUNCE-001 / announcementNotifyJob |
-| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.3 版） |
+| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.4 版） |
 | ステータス | レビュー済み（2026-08-09 設計レビュー・コードレビュー指摘反映済み） |
 
 ## 1. ジョブ構成
@@ -67,7 +67,7 @@
 | Reader | `notifyTargetReader`（`MyBatisCursorItemReader<NotifyCandidate>`、queryId=`NotifyTargetMapper.selectNotifyTargets`） | `MyBatisCursorItemReader`（カーソルフェッチ。§9.2。job03 と同様の構成） |
 | Processor | `NotifyCandidateItemProcessor`（新規、`ValidatingItemProcessorBase<NotifyCandidate, MailSend>` を継承） | `ValidatingItemProcessorBase` |
 | Writer | `announcementNotifyMailWriter`（`MyBatisBatchItemWriter<MailSend>`、statementId=`MailSendMapper.insert`、`assertUpdates(false)`） | `MyBatisBatchItemWriter`（ON CONFLICT DO NOTHING により更新件数0が正常発生するため job01 と同様 `assertUpdates(false)`） |
-| Skip/Retry | `CumulativeBusinessSkipPolicy(properties.skipLimit())`（`skipPolicy`・`stream`・`listener` に登録。Step3 は続きから再開するため、Skip 上限をリスタートをまたいだ累計で判定する。§5） ／ `ErrorRecordSkipListener<NotifyCandidate, MailSend>` | `CumulativeBusinessSkipPolicy`、`ErrorRecordSkipListener` |
+| Skip/Retry | `CumulativeBusinessSkipPolicy(properties.skipLimit())`（`skipPolicy`・`stream`・`listener` に登録。Step3 は続きから再開するため、Skip 上限をリスタートをまたいだ累計で判定する。§5） ／ `ErrorRecordSkipListener<NotifyCandidate, MailSend>`（`skipListener`・`listener` に登録。Skip 行をコミット時に書くため。architecture.md §5.2） | `CumulativeBusinessSkipPolicy`、`ErrorRecordSkipListener` |
 | チャンクサイズ | `properties.chunkSize()`（`SampleProperties`。既定100） | `SampleProperties` |
 
 #### 処理フロー
@@ -176,3 +176,4 @@
 | 日付 | 版 | 内容 |
 |---|---|---|
 | 2026-12-16 | - | Issue #128: Step3 の Skip ポリシーを `CumulativeBusinessSkipPolicy` に変更し、Skip 上限をリスタートをまたいだ累計で判定する（§2・§5・§6）。基本設計書 1.3 版への追従 |
+| 2026-12-16 | - | Issue #133: Step3 の `ErrorRecordSkipListener` を `listener` にも登録する（§2）。基本設計書 1.4 版への追従（エラーレコードファイルへは取り込まれなかったことが確定した行だけを書く） |

@@ -3,8 +3,8 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ORDER-001 / `orderDailySalesJob` |
-| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.5 版。1.5 の追記は承認待ち） |
-| ステータス | レビュー済み（1.9 の追記は設計レビュー済み・承認待ち） |
+| 入力（基本設計書） | docs/projects/order-daily-sales/basic-design.md（1.6 版。1.5・1.6 の追記は承認待ち） |
+| ステータス | レビュー済み（1.9 の追記は設計レビュー済み・承認待ち。1.10 の追記は承認待ち） |
 
 ## 1. ジョブ構成
 
@@ -147,7 +147,8 @@
 #### 処理フロー
 
 1. エラーファイル（`runParameters.errorFile()`）があれば削除する（`Files.deleteIfExists`）。リスタートで取込を
-   やり直す時に、前の実行回の Skip 行が残って重複しないようにするため（基盤部品 `ErrorRecordSkipListener` は追記で書く）。
+   やり直す時に、前の実行回の Skip 行が残って重複しないようにするため（基盤部品 `ErrorRecordSkipListener` は追記で書く。
+   Step が失敗した時のロールバックしたチャンクの行は書かないが、前の実行回でコミットしたチャンクの行は残る）。
    削除に失敗した場合（`IOException`）は `SystemException`（メッセージにパスを含める）に包んで送出し、Step は失敗する
 2. `TRUNCATE TABLE app.order_detail_work` を実行する（Tasklet の Tx 内。PostgreSQL の TRUNCATE はトランザクショナル）
 3. INFO ログ「受注明細ワークを初期化しました: errorFile={} 削除={}」を出力する（削除＝ファイルがあって削除したか）
@@ -162,7 +163,7 @@
 | Reader | `CsvItemReaderFactory.createWithLineNumber("orderDailySalesReader", new FileSystemResource(inputFile), UTF_8, 1, OrderCsvRecord.COLUMN_NAMES, OrderCsvRecord::of)` で生成し、`setSaveState(false)` で読取位置の保存を無効にする（リスタートでもファイルの先頭から読む。`Sample03JobConfig` の Reader・Writer と同じ扱い） | `CsvItemReaderFactory`（拡張。§6.2）・`LineNumberedFieldSetMapper` |
 | Processor | `OrderItemProcessor`（新規。`ValidatingItemProcessorBase<OrderCsvRecord, OrderDetailWork>` を継承する。`StepExecutionListener` は実装しない） | `ValidatingItemProcessorBase` |
 | Writer | `MyBatisBatchItemWriter<OrderDetailWork>`（statementId `com.example.batch.sample.job_order_daily_sales.OrderDetailWorkMapper.insert`。`assertUpdates` は既定（true）） | なし（MyBatis 標準） |
-| Skip/Retry | `.faultTolerant().skipPolicy(new BusinessSkipPolicy(properties.skipLimit())).skipListener(orderDailySalesErrorRecordSkipListener)`。Retry は設定しない | `BusinessSkipPolicy`・`ErrorRecordSkipListener` |
+| Skip/Retry | `.faultTolerant().skipPolicy(new BusinessSkipPolicy(properties.skipLimit())).skipListener(orderDailySalesErrorRecordSkipListener).listener(orderDailySalesErrorRecordSkipListener)`（`listener` は Skip 行をコミット時に書くため。architecture.md §5.2）。Retry は設定しない | `BusinessSkipPolicy`・`ErrorRecordSkipListener` |
 | リスナー | `loggingStepExecutionListener` | `LoggingStepExecutionListener` |
 | チャンクサイズ | `properties.chunkSize()`（既定100） | `SampleProperties` |
 
@@ -266,7 +267,7 @@
 | 7 | 形式不正（必須・桁・文字種・値域） | 業務 | `BusinessException`（`ValidatingItemProcessorBase`） | Skip | エラーファイル |
 | 8 | 実在しない日付・対象日と不一致 | 業務 | `BusinessException`（`OrderItemProcessor`） | Skip | エラーファイル |
 | 9 | ファイル内の重複（2件目以降） | 業務 | `BusinessException`（`OrderItemProcessor`） | Skip | エラーファイル |
-| 10 | Skip 件数が `skipLimit` を超過 | 業務（閾値超過） | `SkipLimitExceededException` | Step 4 失敗→異常終了（1） | ログ（超過までの Skip 行はエラーファイル） |
+| 10 | Skip 件数が `skipLimit` を超過 | 業務（閾値超過） | `SkipLimitExceededException` | Step 4 失敗→異常終了（1） | ログ（Skip した行の理由は WARN ログに出る。失敗したチャンクで Skip した行はエラーファイルに書かない。それより前にコミットしたチャンクの Skip 行は残る。architecture.md §5.2） |
 | 11 | ワーク・受注明細の一意制約違反 | システム（設計上発生しない想定） | `DuplicateKeyException` | 即時異常終了（1）。Step 5 なら全体ロールバック | ログ |
 | 12 | DB 接続断・SQL エラー | システム | `DataAccessException` 系 | 即時異常終了（1）→原因除去後リスタート | ログ |
 
@@ -399,7 +400,7 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 - 正常: 複数店舗・複数受注のファイル → 明細・集計の値（受注件数は受注番号の重複を除く）、終了コード0、エラーファイルが作られない
 - 警告: 不正行を含むファイル → 正常行だけ取込・集計、エラーファイルの内容（`line=` 付き）、終了コード2
 - 洗い替え: 同じ targetDate で別の scheduledTime により2回実行 → 1回目の明細・集計が2回目の内容に置き換わる。他の日のデータは変わらない
-- 異常: ファイルなし／ヘッダ不正 → 終了コード1、本テーブル不変。skipLimit 超過 → 終了コード1、本テーブル不変（旧データが残る）
+- 異常: ファイルなし／ヘッダ不正 → 終了コード1、本テーブル不変。skipLimit 超過 → 終了コード1、本テーブル不変（旧データが残る）、失敗したチャンクで Skip した行はエラーファイルに無い
 - Step 5 の一意制約違反（別の日に同じキーを事前登録）→ 終了コード1、本テーブル不変
 - リスタート: Step 4 の途中で失敗させ（例: 後半の行で DB 例外を起こす）、同一パラメータで再実行 → 最初から取り込み直し、
   最終結果（明細・集計・エラーファイルの内容・終了コード）が1回で成功した場合と同じ（エラーファイルに同じ行が重複しない）
@@ -441,3 +442,4 @@ Mapper XML は `batch-sample/src/main/resources/mapper/` に置き、SQL はす�
 | 2026-10-21 | 1.7 | Issue #92: inputFile・errorFile がパスに変換できることを起動前に検証する（遅延解決で例外が入れ子にならないようにする）／Holder に引数なしコンストラクタが要らない理由（Objenesis）を明記／結合テストのログ回数の検証方法を明記 |
 | 2026-10-22 | 1.8 | Issue #76: `ValidatingItemProcessorBase#process` を final に戻した。§1 Bean 一覧の `orderDailySalesProcessor` の型を `ItemProcessor<OrderCsvRecord, OrderDetailWork>` にし、`@StepScope` の注記を直す |
 | 2026-12-16 | 1.9 | Issue #129: プロセス強制終了で `STARTED` のまま残った実行の扱いを追記（§3 #3a・§5 の是正手順。是正の前に ECS タスクの停止を確かめる（`STOPPED` または `MISSING`）、`ABANDONED` ではなく `FAILED` にする、Step 実行も直す、`MISSING` のときは動いているタスクの列挙も行う、残骸のせいで失敗した別の実行も古い順に1件ずつリスタートし、訂正実行済みの対象日の古い JobInstance は流し直さない、定時実行と重ねない）／システムテスト観点に残骸→是正→リスタートを追加／基本設計書 1.5 版への追従 |
+| 2026-12-16 | 1.10 | Issue #133: Step 4 の Skip/Retry に `ErrorRecordSkipListener` の `listener` 登録を追加／Step 3 のエラーファイル削除の理由に、同部品が Step の失敗時にロールバックしたチャンクの行を書かなくなった後も前の実行回でコミットした分が残ることを追記／§3 の Skip 上限超過の行で、失敗したチャンクの Skip 行はエラーファイルに書かず WARN ログで確かめることに改訂／基本設計書 1.6 版への追従 |

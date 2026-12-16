@@ -33,7 +33,7 @@
 | Reader | | CsvItemReaderFactory 等 |
 | Processor | | ValidatingItemProcessorBase 継承 |
 | Writer | | MyBatisBatchItemWriter（statementId） |
-| Skip/Retry | | BusinessSkipPolicy(上限N)（続きから再開する Chunk Step は CumulativeBusinessSkipPolicy(上限N)） / ErrorRecordSkipListener |
+| Skip/Retry | | BusinessSkipPolicy(上限N)（続きから再開する Chunk Step は CumulativeBusinessSkipPolicy(上限N)） / ErrorRecordSkipListener（skipListener と listener の両方に登録） |
 | チャンクサイズ | | SampleProperties から注入 |
 
 #### 処理フロー

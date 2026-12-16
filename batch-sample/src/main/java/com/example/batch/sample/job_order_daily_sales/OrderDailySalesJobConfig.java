@@ -130,6 +130,7 @@ public class OrderDailySalesJobConfig {
                 .faultTolerant()
                 .skipPolicy(new BusinessSkipPolicy(properties.skipLimit()))
                 .skipListener(orderDailySalesErrorRecordSkipListener)
+                .listener(orderDailySalesErrorRecordSkipListener) // ロールバックしたチャンクの行の扱いに使う（architecture.md §5.2）
                 .listener(loggingStepExecutionListener)
                 .build();
     }

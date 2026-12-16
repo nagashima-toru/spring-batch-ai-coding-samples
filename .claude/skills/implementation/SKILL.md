@@ -56,7 +56,7 @@ description: 詳細設計書を入力にジョブを実装する。「SALES-001 
 | Reader が返した件数（コミット済み）の保存 | `CountingItemStreamReader`（Reader を包む） |
 | 入力チェック | `ValidatingItemProcessorBase` 継承（Bean Validation 併用） |
 | Skip 制御 | `BusinessSkipPolicy`（skipLimit 必須）。リスタートで続きから再開する Chunk Step は `CumulativeBusinessSkipPolicy`（`skipPolicy`・`stream`・`listener` の3つに登録。architecture.md §5.2） |
-| Skip レコードの退避 | `ErrorRecordSkipListener` |
+| Skip レコードの退避 | `ErrorRecordSkipListener`（`skipListener` と `listener` の両方に登録する） |
 | ファイル存在チェック / 移動退避 | `FileExistenceCheckTasklet` / `FileMoveTasklet` |
 | 一時出力→配置（一時ファイルのパス・一時ディレクトリの作成） | `TempOutputFile`（配置は `FileMoveTasklet`） |
 | 単発 API コール Step | `AbstractApiCallTasklet` 継承 |
@@ -73,7 +73,7 @@ description: 詳細設計書を入力にジョブを実装する。「SALES-001 
 
 - 部品パッケージは `org.springframework.batch.infrastructure.item.*`（5系の `batch.item.*` ではない）
 - Chunk Step は `new StepBuilder(name, jobRepository).<I,O>chunk(size).reader(...).processor(...)
-  .writer(...).transactionManager(tx).faultTolerant().skipPolicy(...).skipListener(...)` の新モデル
+  .writer(...).transactionManager(tx).faultTolerant().skipPolicy(...).skipListener(...)` の新モデル（`ErrorRecordSkipListener` は `.listener(...)` にも登録する）
 - リスナー登録: インターフェース実装リスナーを `listener(Object)` オーバーロードに渡さない
   （`(Object)` キャスト禁止。アノテーション走査のみでインターフェースが無視される）
 - `@EnableBatchProcessing` を付けない。リスタートが必要なアプリは
