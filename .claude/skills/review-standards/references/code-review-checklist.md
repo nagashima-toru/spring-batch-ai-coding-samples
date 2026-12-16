@@ -5,7 +5,7 @@
 - [ ] RestClient を直接使用していない（BatchHttpClient 経由）
 - [ ] ファイル読み書きに基盤ファクトリを使用（自前の FlatFileItemReaderBuilder 組み立ては拡張理由がある場合のみ）
 - [ ] 入力チェックは ValidatingItemProcessorBase 継承＋Bean Validation
-- [ ] Skip は BusinessSkipPolicy（skipLimit 設定済み）、退避は ErrorRecordSkipListener。続きから再開する Chunk Step は CumulativeBusinessSkipPolicy を skipPolicy・stream・listener に登録している（architecture.md §5.2）
+- [ ] Skip は BusinessSkipPolicy（skipLimit 設定済み）、退避は ErrorRecordSkipListener（skipListener と listener の両方に登録している）。続きから再開する Chunk Step は CumulativeBusinessSkipPolicy を skipPolicy・stream・listener に登録している（architecture.md §5.2）
 - [ ] 開始終了・件数ログを個別実装していない（共通リスナー登録のみ）
 - [ ] 例外は Business/System/RetryableSystem の3階層（RuntimeException 直接送出なし）
 - [ ] JobParametersValidator が全ジョブに設定されている

@@ -73,7 +73,7 @@ description: 詳細設計書を入力にジョブを実装する。「SALES-001 
 
 - 部品パッケージは `org.springframework.batch.infrastructure.item.*`（5系の `batch.item.*` ではない）
 - Chunk Step は `new StepBuilder(name, jobRepository).<I,O>chunk(size).reader(...).processor(...)
-  .writer(...).transactionManager(tx).faultTolerant().skipPolicy(...).skipListener(...)` の新モデル
+  .writer(...).transactionManager(tx).faultTolerant().skipPolicy(...).skipListener(...)` の新モデル（`ErrorRecordSkipListener` は `.listener(...)` にも登録する）
 - リスナー登録: インターフェース実装リスナーを `listener(Object)` オーバーロードに渡さない
   （`(Object)` キャスト禁止。アノテーション走査のみでインターフェースが無視される）
 - `@EnableBatchProcessing` を付けない。リスタートが必要なアプリは

@@ -153,6 +153,6 @@ class ErrorRecordOnCommitIT extends AbstractJobIT {
         JobExecution execution = jobOperator.start(job, uniqueParameters().toJobParameters());
 
         assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        assertThat(Files.readAllLines(errorFile)).containsExactlyInAnyOrder("X\t加工で不正", "W\t書込で不正");
+        assertThat(Files.readAllLines(errorFile)).containsExactly("X\t加工で不正", "W\t書込で不正");
     }
 }
