@@ -3,3 +3,5 @@
 - 2026-12-17 07:43 T-01 worktree path=/home/claude/spring-batch-ai-coding-samples/.claude/worktrees/agent-p1217-t01 branch=worktree-agent-p1217-t01 plan_head=fa6a56744e666c30ad5330b78b4d45325fa4a552
 - 2026-12-17 07:43 T-01 doing→review attempt=1 creator=sonnet
 - 2026-12-17 07:44 T-01 review→done attempt=1 verifier=sonnet
+- 2026-12-17 07:44 T-02 todo→doing attempt=1
+- 2026-12-17 07:44 T-05 todo→doing attempt=1
