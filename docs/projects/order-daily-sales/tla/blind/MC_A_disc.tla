@@ -1,3 +1,4 @@
+\* ブラインド試験の原文（英語のまま残す。docs/tla/README.md §4.3）: MC_A と同じ入力（2日分の定時実行、1日目に同じキーの行）で、MC_A_disc.cfg で運用を守る（Disciplined）構成。
 ---- MODULE MC_A_disc ----
 \* Two consecutive daily runs (D1, D2) sharing the work table; D1 file has an in-file duplicate.
 EXTENDS OrderDailySales

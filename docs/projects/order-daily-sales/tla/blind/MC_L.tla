@@ -1,3 +1,4 @@
+\* ブラインド試験の原文（英語のまま残す。docs/tla/README.md §4.3）: MC_A と同じ入力（2日分、1日目に同じキーの行）で、主キー違反で失敗した後のリスタートが直るかを確かめる構成（MC_L.cfg で運用を守らない、失敗1回まで）。
 ---- MODULE MC_L ----
 \* Two consecutive daily runs (D1, D2) sharing the work table; D1 file has an in-file duplicate.
 EXTENDS OrderDailySales

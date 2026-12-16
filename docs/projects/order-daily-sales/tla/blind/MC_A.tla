@@ -1,3 +1,4 @@
+\* ブラインド試験の原文（英語のまま残す。docs/tla/README.md §4.3）: 2日分の定時実行がワークテーブルを共有し、1日目のファイルに同じキーの行がある構成（MC_A.cfg で運用を守らない、Skip 上限1・失敗2回まで）。
 ---- MODULE MC_A ----
 \* Two consecutive daily runs (D1, D2) sharing the work table; D1 file has an in-file duplicate.
 EXTENDS OrderDailySales
