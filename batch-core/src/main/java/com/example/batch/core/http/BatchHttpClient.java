@@ -146,7 +146,7 @@ public class BatchHttpClient {
         }
     }
 
-    private <T> T callAndTranslate(Retryable<T> call) {
+    private <T extends @Nullable Object> T callAndTranslate(Retryable<T> call) {
         try {
             return call.execute();
         } catch (RestClientResponseException e) {

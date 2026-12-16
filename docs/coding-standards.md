@@ -21,6 +21,7 @@
 - フレームワークの約束で null を返すメソッド（`ItemReader#read` の入力終了、`StepExecutionListener#afterStep` の ExitStatus を変えない時など）は、「null を返さない」の例外として `@Nullable` を付けて null を返す
 - 検査は NullAway（Error Prone のプラグイン）がコンパイル時に行い、違反はビルドを止める。対象は `@NullMarked` のパッケージの本体のコードだけで、テストコードと batch-sample は対象外（親 POM の maven-compiler-plugin の設定）
 - 新しいパッケージを batch-core に作る時は `package-info.java` に `@NullMarked` を付ける。付け忘れると、そのパッケージは検査されない
+- 注釈処理器（spring-boot-configuration-processor など）を足す時は、親 POM の maven-compiler-plugin の `annotationProcessorPaths` に加える。依存に足すだけでは動かない（NullAway の設定で処理器の探し方が変わるため）
 
 ## 2. コメント・Javadoc
 

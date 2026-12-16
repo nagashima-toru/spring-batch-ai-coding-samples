@@ -101,7 +101,9 @@
 
             <!-- 静的解析: NullAway（Error Prone のプラグイン）。@NullMarked のパッケージだけを検査し、
                  本体のコンパイル（default-compile）にだけ掛ける。違反はビルドを止める（Error）。
-                 Error Prone の他の検査は対象外にして、null の検査だけを入れる -->
+                 Error Prone の他の検査は対象外にして、null の検査だけを入れる。
+                 annotationProcessorPaths を指定すると javac はクラスパス上の注釈処理器を探さなくなるため、
+                 注釈処理器（spring-boot-configuration-processor など）を足す時はここに追加する -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

@@ -3,6 +3,7 @@ package com.example.batch.core.item;
 import java.nio.charset.Charset;
 import java.util.Arrays;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.batch.infrastructure.item.file.transform.DefaultFieldSet;
 import org.springframework.batch.infrastructure.item.file.transform.FieldSet;
 import org.springframework.batch.infrastructure.item.file.transform.LineTokenizer;
@@ -68,7 +69,7 @@ public class ByteLengthLineTokenizer implements LineTokenizer {
     }
 
     @Override
-    public FieldSet tokenize(String line) {
+    public FieldSet tokenize(@Nullable String line) {
         if (line == null) {
             line = "";
         }

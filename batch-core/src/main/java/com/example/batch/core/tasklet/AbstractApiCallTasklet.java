@@ -22,11 +22,14 @@ import com.example.batch.core.http.BatchHttpClient;
  * public class NotifyStartTasklet extends AbstractApiCallTasklet<NotifyResult> {
  *     public NotifyStartTasklet(BatchHttpClient httpClient) { super(httpClient); }
  *
- *     protected NotifyResult callApi(BatchHttpClient client) {
+ *     protected @Nullable NotifyResult callApi(BatchHttpClient client) {
  *         return client.post("/batch/start", new StartRequest(...), NotifyResult.class, Map.of());
  *     }
  *
- *     protected void handleResponse(NotifyResult response, StepContribution contribution) {
+ *     protected void handleResponse(@Nullable NotifyResult response, StepContribution contribution) {
+ *         if (response == null) {
+ *             throw new SystemException("通知APIのレスポンスが空です");
+ *         }
  *         // 結果検証・ExecutionContext への保存など
  *     }
  * }
