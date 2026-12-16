@@ -85,19 +85,27 @@ MC_dup_noremed と MC_dup_remed は、是正手順の有無（`Remediation`）�
 
 ### 4.2 続きから再開する Chunk Step（[restart-resume/](restart-resume/)）
 
-`ResumeByPosition.tla`: 件数で位置を合わせて再開する Reader と、Skip 上限（方式設計書 §6.1・§5.3）。
-sample01・02・05 と ANNOUNCE-001 の Step3 を構成で表す。チャンクサイズは1に抽象化した。
+`ResumeByPosition.tla`: 件数で位置を合わせて再開する Reader と、Skip 上限・警告終了（方式設計書 §6.1・§5.3）、
+sample05 の件数の突き合わせ。sample01・02・05 と ANNOUNCE-001 の Step3 を構成で表す。チャンクサイズは1に抽象化した。
+
+定数 `JobEcWindow` は、Step の完了の記録（`StepExecution` の保存）から Job の `ExecutionContext` の保存までの間に
+プロセスが落ちうるか（方式設計書 §6.4 の「落ちる時点」）。この窓を含む（`JobEcWindow = TRUE`）のは
+MC_skip_cumulative・MC_skip_warn・MC_count_read_window・MC_count_api_window。ほかの構成は Issue #128・#135 だけを
+見るため `FALSE` にしている（Step の完了の記録・Job の `ExecutionContext` の保存・ジョブの終了を1つの動作にする）。
 
 | 構成 | 対象 | 内容 | 期待する結果 |
 |---|---|---|---|
 | MC_skip_perexec | 4ジョブとも | Skip 上限を実行ごとに数える（Issue #128 の前） | SkipLimitHolds 違反（上限1で2件 Skip して完走） |
-| MC_skip_cumulative | 4ジョブとも | 累計で数える（`CumulativeBusinessSkipPolicy`） | 違反なし |
+| MC_skip_cumulative | 4ジョブとも | 累計で数える（`CumulativeBusinessSkipPolicy`）。Job の `ExecutionContext` の保存の窓を含む | 違反なし（上限の判定に使う累計は Step の `ExecutionContext` にコミットと同じトランザクションで保存される） |
 | MC_file_fix | sample01・02 | 不正行をその場で直してリスタート | 違反なし |
 | MC_file_delete | sample01・02 | 処理済みの行を消してリスタート（Issue #135 の前） | NoLostSurvivor 違反（残った行を読み飛ばして正常終了） |
 | MC_api_delete | sample05 | API 側で1件消える（Issue #135 の前） | 違反なし（件数の突き合わせで異常終了し、気づける） |
 | MC_api_delete_insert | sample05 | 前で1件消え、後ろに1件増える（Issue #135 の前） | NoLostSurvivor 違反（件数が合い、取りこぼして正常終了） |
 | MC_ann | ANNOUNCE-001 Step3 | 通知対象が減る（Issue #135 の前） | NoLostSurvivor 違反 |
 | MC_*_keycheck | 上の4つ | 再開位置のキーを照合する（`ResumeKeyCheckingItemReader`） | 違反なし。MC_file_fix_keycheck では、正当なリスタートを止めないこと（NoFalseReject）も確かめる |
+| MC_skip_warn | 4ジョブとも | 今の実装（累計を Step の終了時に Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれと今回の実行の Skip 件数から警告を決める）。Skip した Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる（Issue #138、未修正） | WarnIfSkipped 違反（Skip した行がエラーレコードファイルにあるのに、リスタートで終了コード0） |
+| MC_count_read_window | sample05 | 取込 Step の完了の記録の後、取得件数を Job の `ExecutionContext` に保存する前に落ちる（Issue #139、未修正） | NoFalseCountNG 違反（取込 Step の件数は件数 API と合っているのに、リスタートの突き合わせで異常終了する） |
+| MC_count_api_window | sample05 | 件数 Step の完了の記録の後、件数 API の件数を Job の `ExecutionContext` に保存する前に落ちる（Issue #139、未修正） | CountCheckNotSkipped 違反（リスタートで件数の突き合わせが飛ばされ、正常終了する） |
 
 ### 4.3 受注日次集計 ORDER-001（[docs/projects/order-daily-sales/tla/](../projects/order-daily-sales/tla/)）
 
@@ -145,7 +153,7 @@ Issue #74 の症状を再発見し、新たに Skip 上限の抜け道（Issue #
 | #129 | 強制終了の残骸の是正手順が無い | duplicate-run-prevention | PR #131 |
 | #135 | 再開位置より前の入力が増減すると読み飛ばす | restart-resume | PR #137 |
 | #136 | Step2 の直後に落ちると警告が出ない | announcement-notification | PR #137 |
-| #138・#139 | Skip 累計・sample05 の件数が Job の `ExecutionContext` にあり、#136 と同じ窓がある | （#136 の直し方を広げてコードを読んで見つけた。仕様は未作成） | 未対応 |
+| #138・#139 | Skip 累計・sample05 の件数が Job の `ExecutionContext` にあり、#136 と同じ窓がある | restart-resume（MC_skip_warn・MC_count_read_window・MC_count_api_window。#136 の直し方を広げてコードを読んで見つけ、後から仕様で違反を確かめた） | 未対応 |
 
 ## 6. 限界
 
