@@ -4,7 +4,7 @@
 |---|---|
 | ジョブID / ジョブ名（Bean名） | POINT-001 / `pointExpiryJob` |
 | 入力（基本設計書） | docs/projects/member-point-expiry/basic-design.md（1.1 版・確定） |
-| ステータス | 確定（1.5）。§7 の保留事項5件はユーザー確認済み |
+| ステータス | 確定（1.6）。§7 の保留事項5件はユーザー確認済み |
 
 ## 1. ジョブ構成
 
@@ -225,7 +225,14 @@ PostgreSQL が Seq Scan を選ぶ（実測で確認済み）。これはプラ�
   `BATCH_JOB_EXECUTION` のステータスが `STARTED` のまま残る。本ジョブは
   `DuplicateRunPreventingJobExecutionListener`（内部で `JobRepository#findRunningJobExecutions` を参照）を
   登録しているため、**この残骸がある限り次回起動は二重起動と判定されて失敗する**（§3 #9）。
-  リラン前に当該 `JobExecution` を実行中でない状態（`FAILED` / `ABANDONED`）へ是正する運用手順が必要。
+  リラン前に当該 `JobExecution` を実行中でない状態へ是正する運用手順が必要。
+  - 是正の前に、その実行の ECS タスクが止まっていること（`aws ecs describe-tasks` の `lastStatus` が `STOPPED`、またはタスクが返らず
+    `failures[].reason` が `MISSING`。ECS は止まったタスクを1時間ほどしか返さない）を確かめる。`MISSING` は打ち間違いや
+    クラスター・リージョンの取り違えでも返るため、`MISSING` のときは動いているタスクの列挙も行う。タスク ID の見つけ方と、
+    動いているタスクの列挙のやり方は ORDER-001 §5（`docs/projects/order-daily-sales/detail-design/ORDER-001.md` のプロセス強制終了後のリラン）の手順2と同じ（ジョブ名を `pointExpiryJob` に読み替える）。
+    動いている実行を是正すると、次の起動が二重起動防止を通り、2つの実行が同時に動く（Issue #129）
+  - 同一 `targetDate` でリスタートするため `FAILED` に是正する（`ABANDONED` にすると、同じ JobInstance は
+    `JobInstanceAlreadyCompleteException` でリスタートできない）。実行中のままの `BATCH_STEP_EXECUTION` も同様に直す
   なお DB トランザクションはプロセス終了時点で自動ロールバックされるため、業務データの後始末は不要
 
 ## 6. テスト観点メモ（テスト工程への引き継ぎ）
@@ -270,6 +277,8 @@ PostgreSQL が Seq Scan を選ぶ（実測で確認済み）。これはプラ�
   `LocalDate` として解釈不能な値の場合のみ Step 実行時に失敗し終了コード1となること（§2 参照。システムテストで実機検証済み）
 - `BATCH_JOB_EXECUTION` が `STARTED` のまま残った状態では二重起動防止で起動できず、
   当該実行を是正してからリスタートできること
+- 是正（`FAILED`）した実行を、同一 `targetDate` でリスタートできること（システムテスト No.5 は、残骸のせいで失敗した別の対象日の
+  実行のリスタートで確かめており、是正した実行そのもののリスタートは未確認。1.6 版で追加）
 
 ## 7. 保留事項（ユーザー確認済み）
 
@@ -293,3 +302,4 @@ PostgreSQL が Seq Scan を選ぶ（実測で確認済み）。これはプラ�
 | 2026-08-18 | 1.3 | コードレビュー指摘反映: §2 の `DefaultJobParametersValidator` の挙動記述を訂正（optionalKeys 空の場合は未知キーを検査せず、必須キー欠落のみを例外とする。「未知キーを許容しない」は誤り） |
 | 2026-08-18 | 1.4 | コードレビュー指摘へのユーザー回答を反映: 失効件数を `contribution.incrementWriteCount(件数)` で `StepContribution` へ反映する実装に変更し、§1・§2 の記述を更新。§7 に保留事項 #4 として追記 |
 | 2026-08-27 | 1.5 | システムテストで判明した事実（型サフィックス省略でもISO-8601形式なら暗黙変換され正常完了する）へのユーザー回答を反映: §2・§3#8・§6 の記述を実態に合わせて訂正（実装変更なし）。§7 に保留事項 #5 として追記 |
+| 2026-12-16 | 1.6 | Issue #129: §5 のプロセス強制終了後のリランに、是正の前に ECS タスクの停止を確かめることを追記。是正先を `FAILED` に直す（`ABANDONED` では同一 `targetDate` でリスタートできないため）。§6 のシステムテスト観点に、是正した実行の同一 `targetDate` でのリスタートを追加 |
