@@ -26,9 +26,10 @@ import com.example.batch.core.execution.BatchExitCodes;
  * 追加する。区域展開不能件数は {@link AnnouncementRegionCheckTasklet} が Step2 の
  * {@code ExecutionContext} へ、お知らせの更新と同じトランザクションで記録する。Step2 は一度完了すると
  * リスタートで再実行されず、リスタートの {@code JobExecution} には Step2 の実行が含まれないため、
- * 本クラスは {@link JobRepository#getLastStepExecution} で JobInstance の最後の Step2 の実行を読む
- * （Step2 は1トランザクションなので、失敗した実行には件数が残らず、完了した実行は高々1つ。
- * 詳細設計書 §5、Issue #136）。</p>
+ * 本クラスは {@link JobRepository#getJobExecutions} で JobInstance のすべての実行を読み、Step2 の実行ごとの
+ * 件数を合計する。最後の実行だけを読まないのは、Step2 のコミット後・完了の記録前にプロセスが落ちると
+ * Step2 がリスタートで再実行され、その実行の件数は0になるため（再実行の更新は {@code status='1'} の残りだけが
+ * 対象なので、実行ごとの件数は重ならない。詳細設計書 §5、Issue #136）。</p>
  */
 public class RegionErrorWarningJobExecutionListener implements JobExecutionListener {
 
@@ -60,12 +61,15 @@ public class RegionErrorWarningJobExecutionListener implements JobExecutionListe
     }
 
     private int regionErrorCount(JobExecution jobExecution) {
-        StepExecution regionCheck = jobRepository.getLastStepExecution(jobExecution.getJobInstance(),
-                regionCheckStepName);
-        if (regionCheck == null) {
-            return 0;
+        int total = 0;
+        for (JobExecution execution : jobRepository.getJobExecutions(jobExecution.getJobInstance())) {
+            for (StepExecution step : execution.getStepExecutions()) {
+                if (regionCheckStepName.equals(step.getStepName())) {
+                    total += step.getExecutionContext()
+                            .getInt(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT, 0);
+                }
+            }
         }
-        return regionCheck.getExecutionContext()
-                .getInt(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT, 0);
+        return total;
     }
 }

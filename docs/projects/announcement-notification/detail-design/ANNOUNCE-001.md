@@ -116,7 +116,7 @@
 **警告終了（終了コード2）の判定**: 2つの独立したリスナーを**併用**する（設計レビューにより、`LoggingJobExecutionListener` を継承する実装は不採用とした。理由は下記【設計上の注意】参照）。
 
 - **共通 Bean `loggingJobExecutionListener`**（`batch-core` 提供、他ジョブと同一 Bean をそのまま使用）: 標準ログ出力＋ Skip 発生時（#1）の警告終了判定（既定挙動のまま）
-- **`RegionErrorWarningJobExecutionListener`**（新規、`JobExecutionListener` を直接実装。`LoggingJobExecutionListener` は継承しない）: `afterJob` で `JobRepository#getLastStepExecution(JobInstance, "announcementNotify.02RegionCheckStep")` により Step2 の最後の実行を取得し、その `ExecutionContext` の `regionErrorCount`（Step2 の実行が無い・キーが無ければ0）を読み、1件以上かつ現在の `ExitStatus` が `COMPLETED`（＝異常終了ではない）であれば `BatchExitCodes.COMPLETED_WITH_WARNING` へ更新する（#3 のケース）。両リスナーとも Job の `.listener()` に追加する
+- **`RegionErrorWarningJobExecutionListener`**（新規、`JobExecutionListener` を直接実装。`LoggingJobExecutionListener` は継承しない）: `afterJob` で `JobRepository#getJobExecutions(JobInstance)` により同じ JobInstance の全実行を読み、`announcementNotify.02RegionCheckStep` の実行ごとの `ExecutionContext` の `regionErrorCount`（キーが無ければ0）を合計し、1件以上かつ現在の `ExitStatus` が `COMPLETED`（＝異常終了ではない）であれば `BatchExitCodes.COMPLETED_WITH_WARNING` へ更新する（#3 のケース）。両リスナーとも Job の `.listener()` に追加する
 
 【設計上の注意（不採用案とその理由）】: 当初 `LoggingJobExecutionListener` を継承した専用リスナーで `isWarning()` をオーバーライドする案を検討したが、以下の理由で不採用とした。
 - 本プロジェクトは Uber-jar 方式（architecture.md §1.2）で全ジョブ Config が単一 Spring コンテキストに同居する。`batch-core` の共通 Bean `loggingJobExecutionListener()` は `@ConditionalOnMissingBean`（戻り値型 `LoggingJobExecutionListener`）で定義されており、そのサブクラスの Bean が先に登録されると「型一致する Bean が既に存在する」と判定され、共通 Bean が登録されなくなる。結果、他の全サンプルジョブの `loggingJobExecutionListener` 型注入が解決できずアプリ全体が起動不能になるおそれがある。継承ではなく独立クラスとして実装することでこの型衝突を回避する
@@ -151,7 +151,7 @@
 - **冪等性**: `app.mail_send` の一意制約 `(announcement_id, user_id)` ＋ `ON CONFLICT DO NOTHING` により、リスタート・再実行いずれでも同一ユーザーへの二重登録は発生しない
 - **成功後の再処理**: 本ジョブは業務パラメータを持たず「未処理お知らせの有無」で処理対象が決まるため、成功済み `scheduledTime` の再実行はできない（架空の再実行禁止は正しい挙動）。次回の定期実行（15分後）が新たな `scheduledTime` で自動的に未処理分を処理する
 - **リスタートしない場合の自己回復**: Step1 が `処理中` の残骸（前回異常終了分）も対象に含めるため、リスタートせず次回の定期ポーリング実行に委ねても取りこぼしは発生しない（基本設計書 §5 運用設計）
-- **Step2 完了後にリスタートが発生した場合の警告判定**: Tasklet Step（Step1・Step2・Step4）は一度 `COMPLETED` すると Spring Batch の既定挙動でリスタート時に再実行されない。そのため Step2 が成功して `regionErrorCount` を記録した後、Step3 または Step4 が失敗してリスタートが発生すると、そのリスタート実行の `JobExecution` には Step2 の `StepExecution` は含まれない。`RegionErrorWarningJobExecutionListener` は `JobRepository#getLastStepExecution` で前回以前の実行の Step2 を取得して `regionErrorCount` を読むため、Step2 が再実行されなくても正しく警告判定できる。当初は Job レベル `ExecutionContext` に保持していたが、Job レベルは Step2 の終了後に Step2 のコミットとは別に保存されるため、その間にプロセスが落ちると件数が失われ、Step2 は完了済みのためリスタートでも取り戻せなかった（Issue #136。architecture.md §6.1）
+- **Step2 完了後にリスタートが発生した場合の警告判定**: Tasklet Step（Step1・Step2・Step4）は一度 `COMPLETED` すると Spring Batch の既定挙動でリスタート時に再実行されない。そのため Step2 が成功して `regionErrorCount` を記録した後、Step3 または Step4 が失敗してリスタートが発生すると、そのリスタート実行の `JobExecution` には Step2 の `StepExecution` は含まれない。`RegionErrorWarningJobExecutionListener` は `JobRepository` から同じ JobInstance の全実行の Step2 を読み、`regionErrorCount` を合計するため、Step2 が再実行されなくても正しく警告判定できる。最後の Step2 だけを読まないのは、Step2 がコミット後・完了の記録前に落ちるとリスタートで再実行され、その実行の件数は0になるため（再実行の更新は `status='1'` の残りだけが対象なので、実行ごとの件数は重ならない）。当初は Job レベル `ExecutionContext` に保持していたが、Job レベルは Step2 の終了後に Step2 のコミットとは別に保存されるため、その間にプロセスが落ちると件数が失われ、Step2 は完了済みのためリスタートでも取り戻せなかった（Issue #136。architecture.md §6.1）
 
 ## 6. テスト観点メモ（テスト工程への引き継ぎ）
 
@@ -179,4 +179,4 @@
 |---|---|---|
 | 2026-12-16 | - | Issue #128: Step3 の Skip ポリシーを `CumulativeBusinessSkipPolicy` に変更し、Skip 上限をリスタートをまたいだ累計で判定する（§2・§5・§6）。基本設計書 1.3 版への追従 |
 | 2026-12-16 | - | Issue #133: Step3 の `ErrorRecordSkipListener` を `listener` にも登録する（§2）。基本設計書 1.4 版への追従（エラーレコードファイルへは取り込まれなかったことが確定した行だけを書く） |
-| 2026-12-16 | - | Issue #135: Step3 の Reader を `ResumeKeyCheckingItemReader` で包み、再開位置の通知対象を照合する（§2・§5・§6）。Issue #136: `regionErrorCount` を Job レベルではなく Step2 の `ExecutionContext` に記録し、`RegionErrorWarningJobExecutionListener` は `JobRepository` から Step2 の最後の実行を読む（§2・§3・§5・§6）。基本設計書 1.5 版への追従 |
+| 2026-12-16 | - | Issue #135: Step3 の Reader を `ResumeKeyCheckingItemReader` で包み、再開位置の通知対象を照合する（§2・§5・§6）。Issue #136: `regionErrorCount` を Job レベルではなく Step2 の `ExecutionContext` に記録し、`RegionErrorWarningJobExecutionListener` は `JobRepository` から全実行の Step2 の件数を合計する（§2・§3・§5・§6）。基本設計書 1.5 版への追従 |

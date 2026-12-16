@@ -53,11 +53,11 @@ public class AnnouncementNotifyJobConfig {
     /** ジョブ名（spring.batch.job.name で指定する値）。 */
     public static final String JOB_NAME = "announcementNotifyJob";
 
-    /** Step2（区域展開チェック）の Step 名。区域エラーの警告判定で最後の実行を探すのに使う。 */
+    /** Step2（区域展開チェック）の Step 名。区域エラーの警告判定で Step2 の実行を探すのに使う。 */
+    static final String REGION_CHECK_STEP_NAME = "announcementNotify.02RegionCheckStep";
+
     /** Step3 の再開位置を照合する Reader の名前（Step の ExecutionContext のキーに使われる）。 */
     static final String NOTIFY_TARGET_RESUME_NAME = "notifyTargetResume";
-
-    static final String REGION_CHECK_STEP_NAME = "announcementNotify.02RegionCheckStep";
 
     @Bean
     public Job announcementNotifyJob(JobRepository jobRepository,

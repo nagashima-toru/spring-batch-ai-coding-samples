@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,8 @@ import org.springframework.batch.infrastructure.item.file.FlatFileItemReader;
 import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
 import org.springframework.batch.infrastructure.item.support.AbstractItemCountingItemStreamItemReader;
 import org.springframework.core.io.FileSystemResource;
+
+import com.example.batch.core.exception.BusinessException;
 
 class ResumeKeyCheckingItemReaderTest {
 
@@ -38,7 +41,17 @@ class ResumeKeyCheckingItemReaderTest {
 
         @Override
         protected @Nullable String doRead() {
-            return index < items.size() ? items.get(index++) : null;
+            if (index >= items.size()) {
+                return null;
+            }
+            String item = items.get(index++);
+            if (item.startsWith("!biz")) {
+                throw new BusinessException("業務エラー: " + item);
+            }
+            if (item.startsWith("!sys")) {
+                throw new IllegalStateException("システムエラー: " + item);
+            }
+            return item;
         }
 
         @Override
@@ -213,6 +226,97 @@ class ResumeKeyCheckingItemReaderTest {
                 .hasMessageContaining("入力が変わった");
     }
 
+    /** 1回目の実行で count 回 read（例外は握りつぶす）してコミットした時の ExecutionContext を返す。 */
+    private static ExecutionContext commitAfterIgnoringErrors(List<String> items, int count,
+            Function<String, String> keyOf) {
+        var reader = new ResumeKeyCheckingItemReader<>("resume", new ListReader(items), keyOf);
+        var context = new ExecutionContext();
+        reader.open(context);
+        for (int i = 0; i < count; i++) {
+            try {
+                reader.read();
+            } catch (Exception e) {
+                // Skip した扱い
+            }
+        }
+        reader.update(context);
+        reader.close();
+        return context;
+    }
+
+    private static String nullIfEmpty(String item) {
+        return item.isEmpty() ? null : item;
+    }
+
+    @Test
+    void キーが無い要素が並ぶ位置で止まった後に前の要素が消えていればアンカーの照合でリスタートは失敗する() {
+        // 2行目・3行目がキー無し。2行目まで処理して止まり、1行目が消えると3行目が再開位置に来てキーが一致してしまう
+        ExecutionContext context = commitAfterIgnoringErrors(List.of("1", "", "", "4"), 2,
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+        assertThat(context.getLong(ResumeKeyCheckingItemReader.anchorPositionKey("resume"))).isEqualTo(1L);
+
+        var restarted = new ResumeKeyCheckingItemReader<>("resume", new ListReader(List.of("", "", "4")),
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("入力が変わった");
+    }
+
+    @Test
+    void 再開位置の要素が業務キーを持つ時はアンカーを保存しない() throws Exception {
+        ExecutionContext context = commitAfter(List.of("1", "2", "3"), 2);
+
+        assertThat(context.containsKey(ResumeKeyCheckingItemReader.anchorPositionKey("resume"))).isFalse();
+        assertThat(context.containsKey(ResumeKeyCheckingItemReader.anchorKeyKey("resume"))).isFalse();
+    }
+
+    @Test
+    void 読み直しで前回Skipした業務例外が出ても1件進めて続きから読む() throws Exception {
+        List<String> items = List.of("1", "!biz2", "3", "4");
+        ExecutionContext context = commitAfterIgnoringErrors(items, 3, item -> item);
+
+        var restarted = checking(items);
+        restarted.open(context);
+
+        assertThat(readAll(restarted)).containsExactly("4");
+    }
+
+    @Test
+    void 業務例外の位置で止まった場合はキー不明のまま照合せずに続きから読む() throws Exception {
+        List<String> items = List.of("1", "!biz2", "3");
+        ExecutionContext context = commitAfterIgnoringErrors(items, 2, item -> item);
+        assertThat(context.containsKey(ResumeKeyCheckingItemReader.lastKeyKey("resume"))).isFalse();
+
+        var restarted = checking(items);
+        restarted.open(context);
+
+        assertThat(readAll(restarted)).containsExactly("3");
+    }
+
+    @Test
+    void 読み直しで業務例外以外の例外が出たらリスタートは失敗する() {
+        ExecutionContext context = commitAfterIgnoringErrors(List.of("1", "2", "3"), 2, item -> item);
+
+        var restarted = checking(List.of("!sys1", "2", "3"));
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("読み直す途中で失敗");
+    }
+
+    @Test
+    void 以前の版で委譲先の読込件数だけが保存された実行はリスタートを失敗させる() {
+        var context = new ExecutionContext();
+        context.putLong("listReader.read.count", 3L);
+
+        var restarted = checking(List.of("1", "2", "3", "4"));
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("先頭から実行し直して");
+    }
+
     @Test
     void 保存した位置が無ければ照合せずに先頭から読む() throws Exception {
         var reader = checking(List.of("1", "2"));
@@ -269,6 +373,23 @@ class ResumeKeyCheckingItemReaderTest {
         restarted.open(context);
 
         assertThat(restarted.read()).isEqualTo(new Row("C", "c"));
+    }
+
+    @Test
+    void パースできない行のキーには行の内容を保存せずハッシュを保存する() throws Exception {
+        Path file = tempDir.resolve("in.csv");
+        write(file, "code,name", "A,a", "SECRET,b,extra");
+        var reader = fileReader(file);
+        var context = new ExecutionContext();
+        reader.open(context);
+        reader.read();
+        assertThatThrownBy(reader::read).isInstanceOf(FlatFileParseException.class);
+        reader.update(context);
+        reader.close();
+
+        String savedKey = context.getString(ResumeKeyCheckingItemReader.lastKeyKey("rowResume"));
+        assertThat(savedKey).startsWith(ResumeKeyCheckingItemReader.UNPARSABLE_PREFIX).doesNotContain("SECRET");
+        assertThat(context.getString(ResumeKeyCheckingItemReader.anchorKeyKey("rowResume"))).isEqualTo("A");
     }
 
     @Test
