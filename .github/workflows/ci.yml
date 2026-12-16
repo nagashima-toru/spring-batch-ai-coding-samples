@@ -4,6 +4,7 @@
 #   - コンパイル / 単体テスト（Surefire） / 結合テスト（Failsafe + Testcontainers）
 #   - 静的解析（Checkstyle / SpotBugs / NullAway）
 #   - カバレッジ閾値チェック（JaCoCo 命令カバレッジ80%）
+# tla ジョブは docs 配下の TLA+ 仕様をモデル検査し、期待する結果（docs/tla/expected-results.tsv）と比べる
 name: CI
 
 on:
@@ -50,4 +51,29 @@ jobs:
         with:
           name: jacoco-reports
           path: '**/target/site/jacoco/'
+          retention-days: 7
+
+  tla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: チェックアウト
+        uses: actions/checkout@v7
+
+      - name: JDK 25 セットアップ
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: TLA+ 仕様のモデル検査
+        # tla2tools.jar は版と SHA-256 を固定して取得する（scripts/tla-check.sh）
+        run: bash scripts/tla-check.sh
+
+      - name: TLC のログのアップロード（失敗時の調査用）
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tla-logs
+          path: target/tla/logs/
           retention-days: 7

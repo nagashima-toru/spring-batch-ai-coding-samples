@@ -31,6 +31,7 @@ AI駆動開発（Claude Code）を前提とした Spring Batch のリファレ�
 ./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false   # 結合テスト除外（カバレッジ不足では止めない）
 ./mvnw clean verify -DskipITs -pl batch-core   # batch-core のカバレッジ80%
 docker compose -f docker/compose.yaml up -d   # ローカルDB起動
+bash scripts/tla-check.sh   # TLA+ 仕様のモデル検査（docs/tla/README.md。リスタート・並行実行の設計の検証）
 
 # ジョブのローカル実行例（詳細は batch-sample/docs/）
 java -jar batch-sample/target/batch-sample-*.jar \
