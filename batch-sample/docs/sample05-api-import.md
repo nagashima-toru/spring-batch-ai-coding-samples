@@ -16,7 +16,9 @@
 - `sample05.00UserCountStep`：`AbstractApiCallTasklet` を継承した `ApiUserCountTasklet` で、件数 API
   `GET {base-url}/users/count`（Bearer トークン付き、レスポンス例 `{"count":3}`）を1回呼ぶ。
   件数をログに出し、Step の ExecutionContext に `apiUserCount` として保存する（取込前の疎通確認を兼ねる）。
-  `ExecutionContextPromotionListener` で Job の ExecutionContext にも載せ、後続の件数突き合わせで使う
+  あわせて、件数を書いた実行の ID（その Step の `StepExecution` の ID）を `apiUserCountStepExecutionId` として、
+  件数と同じトランザクションで保存する。Job の ExecutionContext には写さない（後続の突き合わせ Step が
+  `JobRepository` からこの Step の ExecutionContext を読む）
 - ページングで大量データを取るのは Chunk＋`RestApiPagingItemReader` の役割で、1回だけの呼出は Tasklet にする
   （architecture.md §3.1）
 - `sample05.01ImportStep`：API 取込（`RestApiPagingItemReader`）または `inputFile` の JSON 読込
@@ -24,21 +26,34 @@
   - 取得件数は、取込 Step の Reader が返した null 以外の件のうち、コミット済みのチャンクに含まれる件数（＝書込件数＋入力チェック・書込で Skip した件数）とする。
   - Reader（`RestApiPagingItemReader`、`inputFile` 指定時は `JsonItemReaderFactory` の Reader）は `saveState(false)` にし、batch-core の `ResumeKeyCheckingItemReader`（名前 `sample05UserResume`）で包む。リスタートでは再開位置のユーザーの ID を照合し、前回の実行からリスタートまでに API の前のページでユーザーが増減していたら、読み飛ばさずに異常終了する（Issue #135。architecture.md §6.1）。
   - batch-core の `CountingItemStreamReader` がさらに外側で包んで数え、チャンクのコミットごとに Step の ExecutionContext の `sample05UserReadCounter.item.count` に保存する。リスタート時はこの値を引き継いで続きから数えるため、前回の件数に足し込まない。
-  - Step の終了時（状態を問わない）に、この件数を Job の ExecutionContext の `apiUserReadCount` に保存する（前回の値は上書きする）。値が無い時は0件とし、COMPLETED なのに無い時（設定の誤り）は警告ログを出す。
+  - この件数は取込 Step の ExecutionContext に残ったものを、突き合わせ Step が `JobRepository` から読む（Job の ExecutionContext には写さない）。
   - 終端を確かめる null の読込は数えないため、最後のチャンクのコミット後に停止・失敗しても取得件数は変わらない。Issue #81 の経緯：以前は終端の読込1件を COMPLETED の時だけ差し引いており、最後のチャンクのコミット後に STOPPED・FAILED で終わると1件多くなったため、終端の読込を差し引く推定をやめた。
   - 読込時の例外は Skip しない（`CumulativeBusinessSkipPolicy` が Skip するのは `BusinessException`・`FlatFileParseException` だけで、Reader の例外は `SystemException` などになる）ため、Reader が返さなかった件は数え方に影響しない。
   - StepExecution の読込件数（readCount）は使わない。Spring Batch 6 では、失敗した実行の readCount にロールバックしたチャンクの読込件数も入ることがあり、リスタート後の合計が水増しされて件数の突き合わせが失敗するため（Issue #79）。
-- `sample05.02CountCheckStep`：batch-core の `TableCountCheckTasklet` で、取得件数 `apiUserReadCount` が
-  件数 API の `apiUserCount` と一致することを確かめる（最小件数＝最大件数＝`apiUserCount`）。
-  一致しない時は `BusinessException` で異常終了（終了コード1）する。API がページングの途中でデータを返さなかった等の
-  取りこぼしを、正常終了として見逃さないため。入力チェックで Skip した件も「取得した件」として数える
-  （Skip は終了コード2で別途知らせる）。
+- `sample05.02CountCheckStep`：突き合わせの Tasklet `ApiUserCountCheckTasklet` が、`JobRepository` から同じ JobInstance の全実行の件数 Step・取込 Step の ExecutionContext を読む。
+  - 取得件数：取込 Step の `sample05UserReadCounter.item.count` を、このキーを持つ実行のうち `StepExecution` の ID が
+    最大のものから取る。リスタートで前回の値を引き継いで足していく累計なので、最後の実行の値が全実行分の件数になる
+    （全実行の値を足すと二重に数える）。見つからない時は0件として突き合わせ、設定の誤りとして警告ログを出す。
+  - 件数 API の件数：件数 Step の `apiUserCount` を、`apiUserCountStepExecutionId` が自分の `StepExecution` の ID と
+    一致する実行（＝その実行で件数を書いた実行）のうち ID が最大のものから取る。リスタートで再実行の Step の
+    ExecutionContext が前回の写しで始まっても、写しを自分の書いた値と取り違えないため。
+    `apiUserCountStepExecutionId` が無い改修前の記録は、自分の書いたものとして扱う。
+  - Job の ExecutionContext を使わない理由：Job の ExecutionContext は Step の終了後に別に保存されるため、Step の完了の
+    記録の後・Job の ExecutionContext の保存の前に落ちると値が失われ、完了済みの Step はリスタートで再実行されないため
+    取り戻せない（取得件数が失われると誤って異常終了し、件数 API の件数が失われると突き合わせが飛ばされる。
+    Issue #139。architecture.md §6.1）。
+  - 比べ方は batch-core の `TableCountCheckTasklet` に委ね、取得件数が件数 API の件数と一致することを確かめる
+    （最小件数＝最大件数＝件数 API の件数）。一致しない時は `BusinessException` で異常終了（終了コード1）する。
+    API がページングの途中でデータを返さなかった等の取りこぼしを、正常終了として見逃さないため。入力チェックで
+    Skip した件も「取得した件」として数える（Skip は終了コード2で別途知らせる）。
 - 件数が一致せずに異常終了したジョブは、同じパラメータでリスタートしても回復しない。リスタートでは件数取得 Step と
   取込 Step が COMPLETED として飛ばされ、突き合わせ Step が同じ2つの件数を比べ直すだけだからである。
   原因（API 側の取りこぼし、ページング中の件数の変化など）を確かめたうえで、新しいジョブインスタンスとして再実行する
   （識別用のパラメータを変えて起動する。取り込んだデータは UPSERT なので、再実行しても重複しない）
-- `inputFile` 指定時は件数 API を呼ばないため、件数の突き合わせは行わない（取込 Step は両方の分岐で同じ Step なので
-  `sample05.02CountCheckStep` は通るが、件数 `apiUserCount` が無い時はログを出すだけで正常に終わる）
+- `inputFile` 指定時（`InputSourceDecider.isFileInput`）だけ、件数 API を呼ばないため件数の突き合わせを行わない
+  （取込 Step は両方の分岐で同じ Step なので `sample05.02CountCheckStep` は通るが、ログを出して正常に終わる）。
+  API から取り込む実行で件数 API の件数が見つからない時は、突き合わせを飛ばさず異常終了する（件数 Step の値が
+  失われた場合に、突き合わせを飛ばして正常終了しないため。Issue #139）
 
 ## デモする機能
 
