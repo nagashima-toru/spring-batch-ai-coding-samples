@@ -183,6 +183,13 @@ com.example.batch.sample/
   完了済みの Step はリスタートで再実行されないため取り戻せない（Issue #136）。読む側は
   `JobRepository` からその Step の実行の `ExecutionContext` を読む（Step がコミット後・完了の記録前に落ちて
   再実行されうる場合は、最後の実行だけでなく全実行の値を合わせる）
+  - Spring Batch 6 は、完了していない Step を再実行するとき、新しい `StepExecution` の `ExecutionContext` を
+    前回の実行の `ExecutionContext` の写しで作り、Step の実行前に保存する。そのため、
+    再実行の Step がコミット前に失敗すると、前回の値の写しがその実行の `ExecutionContext` に残る。
+    全実行の値を合わせる場合は、値と同じトランザクションで「値を書いた `StepExecution` の ID」を記録し、
+    記録された ID が自分の ID と一致する実行の値だけを合わせる（写しを二重に数えない）。ID の記録が無い
+    （改修前に書かれた）実行の扱いは、各ジョブの詳細設計で決める。実例はお知らせ通知
+    （`docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md`、Issue #141）
   - 既存の §5.3 の Skip 累計（`CumulativeBusinessSkipPolicy`）とサンプル05の取得件数は Job の `ExecutionContext` に
     書いており、同じ窓が残っている（未対応。Issue #138・#139）
 - TLA+ の仕様 `docs/tla/restart-resume/`（§6.4）では、件数で位置を合わせる再開と、Step の `ExecutionContext` に保存する
