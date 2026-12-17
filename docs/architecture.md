@@ -194,6 +194,13 @@ com.example.batch.sample/
   Skip 上限の累計の正しさを、Step の完了の記録から Job の `ExecutionContext` の保存までの間に落ちる場合も含めて確かめている。
   Job の `ExecutionContext` の保存の窓による警告の消失（Issue #138）と件数の突き合わせの誤り（Issue #139）は、
   Step の `ExecutionContext` から読む直した形では MC_skip_warn・MC_count_read_window・MC_count_api_window で違反が出ない。
+  この直した形の判定は、実行ごとの Step の `ExecutionContext`（再実行の Step が前回の写しで始まることを含む）から、
+  実装と同じ選び方（Skip 累計・取得件数は上のとおり最後の実行の値。件数 API の件数は batch-sample/docs/sample05-api-import.md の
+  とおり、件数を書いた実行の ID も見る）で選んだ値で行い、真の値で書いた不変条件と比べる。
+  選び方を誤らせる（最初の実行の値を使う、取得件数で全実行の値を足す等）と違反が出ることも確かめた（docs/tla/README.md §4.2）。
+  ただし件数 API の件数を書いた実行の ID の絞り込みは、仕様の範囲では外しても結果が変わらない（件数 Step が完了するのは
+  件数をコミットした実行なので、写しの件数が選ばれる場面が無い）。仕様で確かめたのは最後の実行の値を選ぶことまでで、
+  ID の絞り込みは念のための防御である。
   Job の `ExecutionContext` から読む直す前の形（MC_skip_warn_jobec・MC_count_read_window_jobec・MC_count_api_window_jobec）では違反が出る
 - **成功済みジョブの同一パラメータ再実行はエラーになる**のが正しい挙動（誤操作防止）。意図的な再処理は業務パラメータ（処理対象日等）を変えて実行する
 
