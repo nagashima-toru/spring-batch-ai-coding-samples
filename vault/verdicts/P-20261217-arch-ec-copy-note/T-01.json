@@ -1,0 +1,16 @@
+{
+  "task": "P-20261217-arch-ec-copy-note/T-01",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-17 09:31",
+  "criteria": [
+    {"text": "写しの挙動が §6.1 の中に書かれている：`sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c 'の写しで作り、Step の実行前に保存する'` と `sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c '再実行の Step がコミット前に失敗すると'` の出力がどちらも `1`", "ok": true, "note": "worktree で実行コマンド: 基準の2つの sed|grep -c / 出力: 1 と 1。git diff で、追加行が §6.1 の親の項（「…全実行の値を合わせる）」で終わる行）の直後・「既存の §5.3 の Skip 累計」の子項目の前に、行頭 '  - ' の子項目として入っていることを確認"},
+    {"text": "二重に数えない合わせ方が §6.1 の中に書かれている：`sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c '値と同じトランザクションで'`、`sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c '記録された ID が自分の ID と一致する実行の値だけを合わせる'`、`sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c '写しを二重に数えない'` の出力がすべて `1`", "ok": true, "note": "worktree で実行コマンド: 基準の3つの sed|grep -c / 出力: 1・1・1。語数の確認だが、差分の本文で「値を書いた StepExecution の ID を同じトランザクションで記録し、自分の ID と一致する実行の値だけを合わせる」という文として書かれていることを git diff で確認"},
+    {"text": "ID の記録が無い実行の扱いを各ジョブの詳細設計に委ねている：`sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c '改修前に書かれた）実行の扱いは、各ジョブの詳細設計で決める'` の出力が `1`", "ok": true, "note": "worktree で実行コマンド: 基準の sed|grep -c / 出力: 1"},
+    {"text": "実例をパスと Issue 番号で示し、PR #145 に触れていない：`sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c 'docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md'` の出力が `1`、`grep -c 'Issue #141' docs/architecture.md` の出力が `1`、`grep -c '#145' docs/architecture.md` の出力が `0`、`ls docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md` が終了コード 0", "ok": true, "note": "worktree で実行コマンド: 基準の4コマンド / 出力: 1・1・0、ls は終了コード 0"},
+    {"text": "既存の記述と見出しを壊していない：`sed -n '/^### 6.1/,/^### 6.2/p' docs/architecture.md | grep -c '最後の実行だけでなく全実行の値を合わせる'` の出力が `1`、`git diff --merge-base work/p-20261217-arch-ec-copy-note -- docs/architecture.md | grep -c '^[+-]#'` の出力が `0`", "ok": true, "note": "worktree で実行コマンド: 基準の2コマンド / 出力: 1 と 0。git diff は追加7行のみで削除行なし（@@ -183,6 +183,13 @@）"},
+    {"text": "変えたのは方式設計書だけ：`git diff --merge-base work/p-20261217-arch-ec-copy-note --name-only` の出力に `docs/architecture.md` があり、それと `vault/tasks/P-20261217-arch-ec-copy-note/T-01.md` 以外のパスが出ない", "ok": true, "note": "実行コマンド: `git -C .claude/worktrees/agent-p1217a-t01 diff --merge-base work/p-20261217-arch-ec-copy-note --name-only` / 出力: docs/architecture.md、vault/tasks/P-20261217-arch-ec-copy-note/T-01.md の2行のみ"},
+    {"text": "`bash scripts/smoke.sh 2>&1 | grep -c '^smoke: pass=[0-9]* fail=0'` の出力が `1`", "ok": true, "note": "worktree で実行コマンド: `bash scripts/smoke.sh > /tmp/smoke-t01.log 2>&1; grep -c '^smoke: pass=[0-9]* fail=0' /tmp/smoke-t01.log` / 出力: 1（末尾 smoke: pass=577 fail=0、終了コード 0）"}
+  ],
+  "reasons": []
+}
