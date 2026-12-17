@@ -20,7 +20,7 @@ Issue #151「TLA+ ツールの選定基準を docs/tla/README.md に書く」を
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
 | T-01 | done | 1 | - | docs/tla/README.md に §7 ツールの選定を書く | |
-| T-02 | todo | 0 | T-01 | docs/tla/README.md §7 の /code-review の指摘5件を直す | |
+| T-02 | doing | 1 | T-01 | docs/tla/README.md §7 の /code-review の指摘5件を直す | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
