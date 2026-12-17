@@ -28,3 +28,4 @@
 - 2026-12-17 10:20 T-07 doing→review attempt=1 creator=sonnet
 - 2026-12-17 10:26 T-07 review→blocked attempt=1 verifier=sonnet 人の判断が必要
 - 2026-12-17 10:28 T-07 blocked→todo 人の指示: /plan unblock P-20261217-job-ec-window T-07
+- 2026-12-17 10:29 T-07 todo→doing attempt=1 worktree を引き継ぎ
