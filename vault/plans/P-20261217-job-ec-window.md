@@ -35,7 +35,7 @@ GitHub Issue #138 と #139 を1つの計画で直す。どちらも「後続の 
 | T-04 | done | 1 | T-02,T-03 | 警告の判定を JobRepository から読む全実行の Step の Skip 累計で行うよう batch-core を直す | |
 | T-05 | done | 1 | T-03 | サンプル05の取込 Step・件数 Step の直後に落ちると突き合わせを誤る不具合を再現する結合テストを足す | |
 | T-06 | done | 1 | T-02,T-04,T-05 | サンプル05の件数の突き合わせを JobRepository から読む Step の ExecutionContext の値で行うよう直す | |
-| T-07 | review | 1 | T-01,T-02,T-03,T-04,T-05,T-06 | 計画の差分が `/code-review` を通過する | |
+| T-07 | done | 1 | T-01,T-02,T-03,T-04,T-05,T-06 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
