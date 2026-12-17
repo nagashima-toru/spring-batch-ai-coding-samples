@@ -1,6 +1,6 @@
 ---
 id: P-20261217-tla-tool-selection
-status: approved
+status: done
 ---
 # ゴール
 Issue #151「TLA+ ツールの選定基準を docs/tla/README.md に書く」を満たす。
