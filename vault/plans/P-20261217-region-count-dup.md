@@ -1,6 +1,6 @@
 ---
 id: P-20261217-region-count-dup
-status: approved
+status: done
 ---
 # ゴール
 
