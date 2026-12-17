@@ -5,19 +5,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.ExitStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.parameters.JobParameters;
 import org.springframework.batch.core.launch.JobOperator;
 import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.StepExecution;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import com.example.batch.core.execution.BatchExitCodes;
 import com.example.batch.sample.AbstractJobIT;
@@ -28,7 +37,9 @@ import com.example.batch.sample.AbstractJobIT;
  * <p>詳細設計書 §6 のテスト観点メモに基づく。特に重要な回帰観点は
  * 「Step2 で区域展開不能が発生した後に Step3 が失敗し、リスタートで完走した場合でも
  * 警告終了（COMPLETED_WITH_WARNING）が維持されること」（完了済みの Step2 の ExecutionContext による
- * 警告集計の実機検証。設計レビューで検出した不具合と Issue #136 の再発防止）。</p>
+ * 警告集計の実機検証。設計レビューで検出した不具合と Issue #136 の再発防止）。
+ * あわせて、Step2 がコミット後・完了の記録前に落ち、リスタートの Step2 もコミット前に失敗した後に完走した場合に、
+ * 警告ログの区域エラーの件数が実際の件数と等しいこと（前回の Step2 の件数の写しを二重に数えない。Issue #141）を確かめる。</p>
  */
 class AnnouncementNotifyJobIT extends AbstractJobIT {
 
@@ -266,5 +277,78 @@ class AnnouncementNotifyJobIT extends AbstractJobIT {
         assertThat(second.getExitStatus().getExitCode()).isEqualTo("COMPLETED");
         assertThat(mailCount()).isEqualTo(1);
         assertThat(announcementStatus(1)).isEqualTo("2");
+    }
+
+    @Test
+    void Step2のコミット後に落ちリスタートのStep2もコミット前に失敗した場合＿区域エラーの件数を実際の件数でログに出す() throws Exception {
+        // Issue #141 の回帰観点。正常なお知らせ1と、郵便番号に展開できないお知らせ2・3（実際の区域エラーは2件）
+        insertAnnouncement(1, "正常なお知らせ", "本文A");
+        insertRegion(1, 1, "13", "13101");
+        insertAnnouncement(2, "区域不正なお知らせ2", "本文B");
+        insertRegion(2, 1, "99", "99999");
+        insertAnnouncement(3, "区域不正なお知らせ3", "本文C");
+        insertRegion(3, 1, "99", "99999");
+        insertUser(101, "区域内本人", "taro@example.com", "1000001");
+        JobParameters params = parameters(tempDir.resolve("announce_error.txt"));
+        Logger logger = (Logger) LoggerFactory.getLogger(RegionErrorWarningJobExecutionListener.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        JobExecution completed;
+        try {
+            // 実行1: Step2 は区域エラー2件をコミットし、Step3 の書込（app.mail_send）で失敗する
+            JobExecution first;
+            jdbcTemplate.execute("ALTER TABLE app.mail_send RENAME TO mail_send_it141");
+            try {
+                first = jobOperator.start(job, params);
+            } finally {
+                jdbcTemplate.execute("ALTER TABLE app.mail_send_it141 RENAME TO mail_send");
+            }
+            assertThat(first.getStatus()).isEqualTo(BatchStatus.FAILED);
+            assertThat(announcementStatus(2)).isEqualTo("9");
+            assertThat(announcementStatus(3)).isEqualTo("9");
+
+            // Step2 がコミット後・完了の記録前に落ち、是正手順で FAILED にした状態を作る
+            // （Step2 がリスタートで再実行され、前回の Step2 の ExecutionContext（件数2）の写しで始まる）
+            StepExecution firstRegionCheck = first.getStepExecutions().stream()
+                    .filter(step -> AnnouncementNotifyJobConfig.REGION_CHECK_STEP_NAME.equals(step.getStepName()))
+                    .findFirst()
+                    .orElseThrow();
+            firstRegionCheck.setStatus(BatchStatus.FAILED);
+            firstRegionCheck.setExitStatus(ExitStatus.FAILED);
+            jobRepository.update(firstRegionCheck);
+
+            // 実行2: リスタートの Step2 が SQL（markRegionUnresolved）の失敗でコミット前に失敗する。
+            // Step2 の ExecutionContext は実行1の写し（件数2）のまま保存される
+            JobExecution second;
+            jdbcTemplate.execute("ALTER TABLE app.zip_code_master RENAME TO zip_code_master_it141");
+            try {
+                second = jobOperator.restart(first);
+            } finally {
+                jdbcTemplate.execute("ALTER TABLE app.zip_code_master_it141 RENAME TO zip_code_master");
+            }
+            assertThat(second.getStatus()).isEqualTo(BatchStatus.FAILED);
+
+            // 実行3: リスタートで完走する（Step2 の件数は0、Step3・Step4 が残りを処理する）
+            completed = jobOperator.restart(second);
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(completed.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(completed.getExitStatus().getExitCode())
+                .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
+        assertThat(announcementStatus(1)).isEqualTo("2");
+        assertThat(mailCount()).isEqualTo(1);
+        // 警告ログの件数は実際の区域エラーの件数（2件）と等しい（実行1と実行2の写しの件数を合計した4にならない）
+        long actualRegionErrorCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM app.announcement WHERE status = '9'", Long.class);
+        assertThat(actualRegionErrorCount).isEqualTo(2);
+        List<String> warnings = appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        assertThat(warnings).containsExactly(
+                "区域展開不能のお知らせが発生したため警告終了とします: regionErrorCount=" + actualRegionErrorCount);
     }
 }

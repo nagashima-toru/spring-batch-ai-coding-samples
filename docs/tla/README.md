@@ -139,13 +139,16 @@ blind/ の仕様とコメントはブラインド試験の原文として英語�
 ### 4.4 お知らせ通知 ANNOUNCE-001（[docs/projects/announcement-notification/tla/](../projects/announcement-notification/tla/)）
 
 `AnnounceRegionWarning.tla`: 区域展開不能による警告（終了コード2）と、Step2 のコミットから Job の `ExecutionContext` の
-保存までの間の強制終了。詳細設計書 §3・§5 を参照。Step3 の再開は 4.2 の MC_ann で確かめる。
+保存までの間の強制終了。Step2 のコミット前に落ちる場合（強制終了、または SQL の失敗などで Step2 が異常終了する）も
+含める。リスタートの Step2 は前回の Step2 の `ExecutionContext` の写しで始まるので、コミット前に落ちると写しの件数が
+その実行の件数として残る（Issue #141）。詳細設計書 §3・§5 を参照。Step3 の再開は 4.2 の MC_ann で確かめる。
 
 | 構成 | 内容 | 期待する結果 |
 |---|---|---|
 | MC_region_current | 件数を Job の `ExecutionContext` に持つ（Issue #136 の前） | WarnIfRegionError 違反（区域エラーがあるのに終了コード0） |
-| MC_region_fix | 件数を Step2 の `ExecutionContext` に実行ごとに上書きで保存し、全実行の合計で読む（Issue #136・PR #137 の実装どおり。Step2 がコミット後・完了の記録前に落ちて再実行される場合を含む）。WarnIfRegionError と NoFalseWarn（区域エラーが無いのに警告にならない）を検査 | 違反なし |
-| MC_region_none | MC_region_fix と同じ形で、区域エラーが起きない（`Unresolvable = FALSE`）。区域エラーが無い時に警告にならないこと（NoFalseWarn）を確かめる | 違反なし |
+| MC_region_dup | 件数を Step2 の `ExecutionContext` に実行ごとに上書きで保存するが、件数を書いた実行を区別せず全実行の件数を合計する（PR #137 の実装。`CheckOwner = FALSE`）。LoggedCountExact（警告のログの件数が実際の件数と等しい）を検査 | LoggedCountExact 違反（区域エラーの件数を二重に数える） |
+| MC_region_fix | 件数を Step2 の `ExecutionContext` に実行ごとに上書きで保存し、件数を書いた実行の ID も記録して、ID が自分と一致する実行の件数だけを合計する（Issue #136・#141 の修正。`CheckOwner = TRUE`。Step2 がコミット前、またはコミット後・完了の記録前に落ちて再実行される場合を含む）。WarnIfRegionError・NoFalseWarn（区域エラーが無いのに警告にならない）・LoggedCountExact を検査 | 違反なし |
+| MC_region_none | MC_region_fix と同じ形（`CheckOwner = TRUE`）で、区域エラーが起きない（`Unresolvable = FALSE`）。区域エラーが無い時に警告にならないこと（NoFalseWarn）を確かめ、WarnIfRegionError・LoggedCountExact も検査する | 違反なし |
 
 ## 5. 見つけた不具合
 
@@ -157,6 +160,7 @@ blind/ の仕様とコメントはブラインド試験の原文として英語�
 | #135 | 再開位置より前の入力が増減すると読み飛ばす | restart-resume | PR #137 |
 | #136 | Step2 の直後に落ちると警告が出ない | announcement-notification | PR #137 |
 | #138・#139 | Skip 累計・sample05 の件数が Job の `ExecutionContext` にあり、#136 と同じ窓がある | restart-resume（MC_skip_warn・MC_count_read_window・MC_count_api_window。#136 の直し方を広げてコードを読んで見つけ、後から仕様で違反を確かめた） | 未対応 |
+| #141 | Step2 の再実行がコミット前に落ちると、区域エラーの件数を二重に数える（ログの件数だけ。終了コードは正しい） | announcement-notification（MC_region_dup。PR #142 の `/code-review` で見つけ、後から仕様で違反を確かめた） | Issue #141 の PR |
 
 ## 6. 限界
 
