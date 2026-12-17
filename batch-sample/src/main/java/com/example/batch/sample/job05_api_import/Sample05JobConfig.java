@@ -6,19 +6,15 @@ import java.util.Map;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.batch.MyBatisBatchItemWriter;
 import org.mybatis.spring.batch.builder.MyBatisBatchItemWriterBuilder;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.configuration.annotation.StepScope;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.builder.JobBuilder;
-import org.springframework.batch.core.listener.ExecutionContextPromotionListener;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.Step;
 import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.core.step.tasklet.Tasklet;
 import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.batch.infrastructure.item.json.JsonItemReader;
-import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -36,7 +32,6 @@ import com.example.batch.core.item.RestApiPagingItemReader;
 import com.example.batch.core.item.ResumeKeyCheckingItemReader;
 import com.example.batch.core.listener.LoggingJobExecutionListener;
 import com.example.batch.core.listener.LoggingStepExecutionListener;
-import com.example.batch.core.tasklet.TableCountCheckTasklet;
 import com.example.batch.sample.common.SampleProperties;
 
 import jakarta.validation.Validator;
@@ -53,7 +48,9 @@ import jakarta.validation.Validator;
  * 取込 Step（{@code sample05.01ImportStep}）で API から取り込む。{@code inputFile} を指定すると
  * 件数取得 Step を飛ばし、API の代わりに保存済み JSON ファイルから取り込む（リプレイ用途。
  * 分岐は {@link InputSourceDecider}）。取込の後、件数突き合わせ Step（{@code sample05.02CountCheckStep}、
- * {@code TableCountCheckTasklet}）で取得件数が件数 API の件数と一致することを確かめる（inputFile 指定時は行わない）。
+ * {@link ApiUserCountCheckTasklet}）で取得件数が件数 API の件数と一致することを確かめる（inputFile 指定時は行わない）。
+ * 2つの件数は Job の ExecutionContext に写さず、突き合わせ Step が {@code JobRepository} から同じ JobInstance の
+ * 全実行の件数 Step・取込 Step の ExecutionContext を読む（Issue #139。architecture.md §6.1）。
  * HTTP のリトライは {@code BatchHttpClient} が行い、
  * Batch の Retry は使わない（方式設計 §5.2）。</p>
  *
@@ -93,7 +90,11 @@ public class Sample05JobConfig {
      */
     public static final String USER_READ_COUNTER_NAME = "sample05UserReadCounter";
 
-    private static final Logger log = LoggerFactory.getLogger(Sample05JobConfig.class);
+    /** 件数取得 Step の名前。 */
+    public static final String USER_COUNT_STEP_NAME = "sample05.00UserCountStep";
+
+    /** 取込 Step の名前。 */
+    public static final String IMPORT_STEP_NAME = "sample05.01ImportStep";
 
     @Bean
     public Job sample05ApiImportJob(JobRepository jobRepository, Step sample05UserCountStep,
@@ -120,12 +121,9 @@ public class Sample05JobConfig {
     public Step sample05UserCountStep(JobRepository jobRepository, PlatformTransactionManager transactionManager,
             ApiUserCountTasklet sample05UserCountTasklet,
             LoggingStepExecutionListener loggingStepExecutionListener) {
-        // 件数突き合わせ Step で使うため、件数を Job の ExecutionContext にも載せる（リスタートでも引き継がれる）
-        ExecutionContextPromotionListener promotionListener = new ExecutionContextPromotionListener();
-        promotionListener.setKeys(new String[] {ApiUserCountTasklet.COUNT_KEY});
-        return new StepBuilder("sample05.00UserCountStep", jobRepository)
+        // 件数は Step の ExecutionContext に残し、突き合わせ Step が JobRepository から読む（Job の ExecutionContext には写さない）
+        return new StepBuilder(USER_COUNT_STEP_NAME, jobRepository)
                 .tasklet(sample05UserCountTasklet, transactionManager)
-                .listener(promotionListener)
                 .listener(loggingStepExecutionListener)
                 .build();
     }
@@ -140,20 +138,10 @@ public class Sample05JobConfig {
     }
 
     @Bean
-    @StepScope
-    public Tasklet sample05CountCheckTasklet(
-            @Value("#{jobExecutionContext['" + ApiUserCountTasklet.COUNT_KEY + "']}") Long apiUserCount,
-            @Value("#{jobExecutionContext['" + ApiUserReadCountListener.READ_COUNT_KEY + "']}") Long readCount) {
-        if (apiUserCount == null) {
-            // inputFile 指定時は件数 API を呼ばないため、突き合わせる相手が無い
-            return (contribution, chunkContext) -> {
-                log.info("件数APIを呼んでいないため、件数の突き合わせを行いません");
-                return RepeatStatus.FINISHED;
-            };
-        }
-        // 取得件数が件数 API の件数と一致すること（最小＝最大＝API の件数）。取りこぼしを正常終了で見逃さない
-        return new TableCountCheckTasklet("APIユーザーの取得件数", () -> readCount == null ? 0L : readCount,
-                apiUserCount, apiUserCount);
+    public Tasklet sample05CountCheckTasklet(JobRepository jobRepository) {
+        // 取得件数が件数 API の件数と一致すること。件数は同じ JobInstance の全実行の Step の ExecutionContext から読む
+        return new ApiUserCountCheckTasklet(jobRepository, USER_COUNT_STEP_NAME, IMPORT_STEP_NAME,
+                USER_READ_COUNTER_NAME);
     }
 
     @Bean
@@ -172,7 +160,7 @@ public class Sample05JobConfig {
             SampleProperties properties) {
         // 続きから再開する Step のため、Skip 上限をリスタートをまたいだ累計で判定する（architecture.md §5.2）
         CumulativeBusinessSkipPolicy skipPolicy = new CumulativeBusinessSkipPolicy(properties.skipLimit());
-        return new StepBuilder("sample05.01ImportStep", jobRepository)
+        return new StepBuilder(IMPORT_STEP_NAME, jobRepository)
                 .<ApiUserResponse, ApiUser>chunk(properties.chunkSize())
                 .reader(sample05UserReader)
                 .processor(sample05UserProcessor)
@@ -182,7 +170,6 @@ public class Sample05JobConfig {
                 .skipPolicy(skipPolicy)
                 .stream(skipPolicy)
                 .listener(skipPolicy)
-                .listener(new ApiUserReadCountListener(USER_READ_COUNTER_NAME))
                 .listener(loggingStepExecutionListener)
                 .build();
     }

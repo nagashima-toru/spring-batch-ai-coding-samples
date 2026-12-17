@@ -90,8 +90,44 @@ sample05 の件数の突き合わせ。sample01・02・05 と ANNOUNCE-001 の S
 
 定数 `JobEcWindow` は、Step の完了の記録（`StepExecution` の保存）から Job の `ExecutionContext` の保存までの間に
 プロセスが落ちうるか（方式設計書 §6.4 の「落ちる時点」）。この窓を含む（`JobEcWindow = TRUE`）のは
-MC_skip_cumulative・MC_skip_warn・MC_count_read_window・MC_count_api_window。ほかの構成は Issue #128・#135 だけを
-見るため `FALSE` にしている（Step の完了の記録・Job の `ExecutionContext` の保存・ジョブの終了を1つの動作にする）。
+MC_skip_cumulative・MC_skip_warn・MC_count_read_window・MC_count_api_window・MC_skip_warn_jobec・
+MC_count_read_window_jobec・MC_count_api_window_jobec。ほかの構成は Issue #128・#135 だけを見るため `FALSE` に
+している（Step の完了の記録・Job の `ExecutionContext` の保存・ジョブの終了を1つの動作にする）。
+
+定数 `ReadStepEc` は、警告（終了コード2）と sample05 の件数の突き合わせを何の値で決めるか。`TRUE` は直した形
+（Issue #138・#139 の修正）で、JobRepository から読む Step の `ExecutionContext` の値で決める。`FALSE` は直す前の形で、
+Job の `ExecutionContext` の値で決める。MC_*_jobec の3構成だけを `FALSE` にし、ほかの構成はすべて `TRUE` にしている。
+
+直した形の判定は、真の値（コミット済みの Skip の累計・取得件数、最後に呼んだ件数 API の件数）を直接使わない。
+Step の `ExecutionContext` を実行（`StepExecution`）ごとに持ち（変数 `stepExecs`）、リスタートで再実行する Step は
+前回の実行の `ExecutionContext` の写しで始まる（Spring Batch 6.1 の `SimpleStepHandler`）ことも表したうえで、
+実装と同じ選び方で値を選ぶ。
+
+- Skip の累計（`LoggingJobExecutionListener`）: 累計のキーを持つ実行のうち ID が最大のものの値
+- 取得件数（`ApiUserCountCheckTasklet`）: 取得件数のキーを持つ取込 Step の実行のうち ID が最大のものの値（無ければ0）
+- 件数 API の件数（`ApiUserCountCheckTasklet`）: 件数を書いた実行の ID が無いか自身の ID と一致する件数 Step の実行の
+  うち ID が最大のものの値。見つからなければ異常終了する（不変条件 CountFound で、起きないことを確かめる）
+
+不変条件は真の値で、両方の向きを書いてある。判定を厳しくする誤り（Skip した行があるのに終了コード0・件数が合っているのに
+異常終了）は WarnIfSkipped・NoFalseCountNG、甘くする誤り（Skip が無いのに警告・件数が違うのに正常終了）は NoFalseWarn・
+NoMissedCountNG で捕まえる。選び方を一時的に誤らせた形で、次のとおり違反が出ることを確かめた（誤らせた形はリポジトリに
+残していない）。
+
+| 誤らせた選び方 | 構成 | 結果 |
+|---|---|---|
+| Skip の累計を最初の実行の値にする | MC_skip_warn | WarnIfSkipped 違反（最初の実行で Skip する前に落ち、リスタートで Skip した後の窓で落ちると終了コード0） |
+| Skip の累計を見ない（今回の実行の件数だけ） | MC_skip_warn | WarnIfSkipped 違反 |
+| 取得件数を最初の実行の値にする | MC_count_read_window・MC_count_api_window | NoFalseCountNG 違反 |
+| 取得件数を全実行の値の合計にする（写しを二重に数える） | MC_count_read_window・MC_count_api_window | NoFalseCountNG 違反 |
+| 件数 API の件数を最初の実行の値にする | MC_count_api_window | NoFalseCountNG 違反（件数 Step がコミット後・完了の記録前に落ち、その間に件数が増えて再実行で件数 API を呼び直す） |
+| 件数が違っても突き合わせで異常終了しない | MC_count_api_window | NoMissedCountNG 違反（MC_count_read_window は入力が変わらず件数が必ず合うので違反なし） |
+| 必ず警告にする | MC_skip_warn | NoFalseWarn 違反（不正行を Skip する前に直してリスタートし、Skip せずに完走する） |
+| Skip の累計を全実行の値の合計にする | MC_skip_warn | 違反なし（警告は累計が0か0より大きいかだけで決まり、写しを二重に数えても変わらない） |
+| 件数 API の件数で、件数を書いた実行の ID を見ない | MC_count_api_window | 違反なし（件数 Step が完了するのは件数をコミットした実行なので、写しの件数が ID 最大の候補になることは無い。実装の ID の絞り込みは、この仕様の範囲では結果を変えない念のための防御） |
+
+件数 Step は、`CountCheck` と `JobEcWindow` がともに `TRUE` の構成（MC_count_*）では動作として表す（件数 API を呼んで
+件数をコミット → 完了の記録 → Job の `ExecutionContext` の保存。それぞれの間で落ちうる。件数 API は呼んだ時点の入力の
+件数を返す）。ほかの構成では、件数 Step は最初の実行で完了まで済むと抽象化している。
 
 | 構成 | 対象 | 内容 | 期待する結果 |
 |---|---|---|---|
@@ -103,9 +139,12 @@ MC_skip_cumulative・MC_skip_warn・MC_count_read_window・MC_count_api_window�
 | MC_api_delete_insert | sample05 | 前で1件消え、後ろに1件増える（Issue #135 の前） | NoLostSurvivor 違反（件数が合い、取りこぼして正常終了） |
 | MC_ann | ANNOUNCE-001 Step3 | 通知対象が減る（Issue #135 の前） | NoLostSurvivor 違反 |
 | MC_*_keycheck | 上の4つ | 再開位置のキーを照合する（`ResumeKeyCheckingItemReader`） | 違反なし。MC_file_fix_keycheck では、再開位置の行以外の不正行をその場で直すリスタートを止めないこと（NoFalseReject）も確かめる。再開位置の行そのもの（前回 Skip した不正行）を直す変化は表していない（実装ではキーが変わり照合を通らない。方式設計書 §6.1） |
-| MC_skip_warn | 4ジョブとも | 今の実装（累計を Step の終了時に Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれと今回の実行の Skip 件数から警告を決める）。Skip した Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる（Issue #138、未修正） | WarnIfSkipped 違反（Skip した行がエラーレコードファイルにあるのに、リスタートで終了コード0） |
-| MC_count_read_window | sample05 | 取込 Step の完了の記録の後、取得件数を Job の `ExecutionContext` に保存する前に落ちる（Issue #139、未修正） | NoFalseCountNG 違反（取込 Step の件数は件数 API と合っているのに、リスタートの突き合わせで異常終了する） |
-| MC_count_api_window | sample05 | 件数 Step の完了の記録の後、件数 API の件数を Job の `ExecutionContext` に保存する前に落ちる（Issue #139、未修正） | CountCheckNotSkipped 違反（リスタートで件数の突き合わせが飛ばされ、正常終了する） |
+| MC_skip_warn | 4ジョブとも | 直した形（Step の `ExecutionContext` から読む。Issue #138 の修正）。`LoggingJobExecutionListener` が今回の実行の Skip 件数と、JobRepository から読む取込 Step の `ExecutionContext` の Skip 累計から警告を決める。Skip した Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。失敗の後に不正行をその場で直しうる。NoFalseWarn も確かめる | 違反なし |
+| MC_skip_warn_jobec | 4ジョブとも | 直す前（Job の `ExecutionContext` から読む）。累計を Step の終了時に Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれと今回の実行の Skip 件数から警告を決める。落ちる時点と入力の変化は MC_skip_warn と同じ | WarnIfSkipped 違反（Skip した行がエラーレコードファイルにあるのに、リスタートで終了コード0） |
+| MC_count_read_window | sample05 | 直した形（Step の `ExecutionContext` から読む。Issue #139 の修正）。突き合わせの Tasklet が取込 Step の `ExecutionContext` の取得件数と件数 Step の `ExecutionContext` の件数 API の件数を比べる。取込 Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。NoMissedCountNG・CountCheckNotSkipped・CountFound も確かめる | 違反なし |
+| MC_count_read_window_jobec | sample05 | 直す前（Job の `ExecutionContext` から読む）。取込 Step の完了の記録の後、取得件数を Job の `ExecutionContext` に保存する前に落ちる | NoFalseCountNG 違反（取込 Step の件数は件数 API と合っているのに、リスタートの突き合わせで異常終了する） |
+| MC_count_api_window | sample05 | 直した形（Step の `ExecutionContext` から読む。Issue #139 の修正）。件数 Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。失敗の後に API 側のユーザーが1件増えうる（件数 Step の再実行で件数 API を呼び直す場合を含む）。NoFalseCountNG・NoMissedCountNG・CountFound も確かめる | 違反なし |
+| MC_count_api_window_jobec | sample05 | 直す前（Job の `ExecutionContext` から読む）。件数 Step の完了の記録の後、件数 API の件数を Job の `ExecutionContext` に保存する前に落ちる。入力の変化は MC_count_api_window と同じ | CountCheckNotSkipped 違反（リスタートで件数の突き合わせが飛ばされ、正常終了する） |
 
 ### 4.3 受注日次集計 ORDER-001（[docs/projects/order-daily-sales/tla/](../projects/order-daily-sales/tla/)）
 
@@ -159,7 +198,7 @@ blind/ の仕様とコメントはブラインド試験の原文として英語�
 | #129 | 強制終了の残骸の是正手順が無い | duplicate-run-prevention | PR #131 |
 | #135 | 再開位置より前の入力が増減すると読み飛ばす | restart-resume | PR #137 |
 | #136 | Step2 の直後に落ちると警告が出ない | announcement-notification | PR #137 |
-| #138・#139 | Skip 累計・sample05 の件数が Job の `ExecutionContext` にあり、#136 と同じ窓がある | restart-resume（MC_skip_warn・MC_count_read_window・MC_count_api_window。#136 の直し方を広げてコードを読んで見つけ、後から仕様で違反を確かめた） | 未対応 |
+| #138・#139 | Skip 累計・sample05 の件数が Job の `ExecutionContext` にあり、#136 と同じ窓がある | restart-resume（直す前の形の MC_skip_warn_jobec・MC_count_read_window_jobec・MC_count_api_window_jobec で違反を確かめ、直した形の MC_skip_warn・MC_count_read_window・MC_count_api_window で違反なしを確かめる（判定は実行ごとの Step の `ExecutionContext` から実装と同じ選び方で選んだ値で行い、選び方を誤らせると違反が出ることも確かめた。§4.2）。#136 の直し方を広げてコードを読んで見つけ、後から仕様で違反を確かめた） | Issue #138・#139 の PR |
 | #141 | Step2 の再実行がコミット前に落ちると、区域エラーの件数を二重に数える（ログの件数だけ。終了コードは正しい） | announcement-notification（MC_region_dup。PR #142 の `/code-review` で見つけ、後から仕様で違反を確かめた） | Issue #141 の PR |
 
 ## 6. 限界

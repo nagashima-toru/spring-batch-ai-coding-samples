@@ -154,9 +154,12 @@ com.example.batch.sample/
 
 - Skip が1件以上発生してジョブが完走した場合は **警告終了（終了コード2）** とし、運用で気付けるようにする
 - Skip の有無はリスタートをまたいで判定する。前回の実行で Skip し、リスタートでは Skip しなかった場合も警告終了とする
-  （Skip した行はエラーレコードファイルに残っており、確認が要るため）。`CumulativeBusinessSkipPolicy` が Step ごとの
-  累計を Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれも見て判定する
-  （Job の `ExecutionContext` はリスタートで引き継がれ、再実行されない完了済み Step の分も残る）
+  （Skip した行はエラーレコードファイルに残っており、確認が要るため）。`CumulativeBusinessSkipPolicy` は Step ごとの
+  Skip の累計を Step の `ExecutionContext`（キー `cumulativeBusinessSkipPolicy.skipCount`）にだけ、チャンクのコミットと
+  同じトランザクションで保存する。`LoggingJobExecutionListener` は `JobRepository` から同じ JobInstance の全実行の Step の `ExecutionContext` を読み、Step ごとに最後の実行の累計を使って判定する
+  （このキーを持つ実行のうち `StepExecution` の ID が最大のものの値＝最後にコミットした累計）。全 Step の合計が1以上か、
+  今回の実行の Skip 件数が1以上なら警告終了とする。再実行されない完了済み Step の累計も `JobRepository` に残っているため
+  判定に入る。Job の `ExecutionContext` には書かない（理由は §6.1）
 
 ## 6. リラン設計
 
@@ -190,12 +193,22 @@ com.example.batch.sample/
     記録された ID が自分の ID と一致する実行の値だけを合わせる（写しを二重に数えない）。ID の記録が無い
     （改修前に書かれた）実行の扱いは、各ジョブの詳細設計で決める。実例はお知らせ通知
     （`docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md`、Issue #141）
-  - 既存の §5.3 の Skip 累計（`CumulativeBusinessSkipPolicy`）とサンプル05の取得件数は Job の `ExecutionContext` に
-    書いており、同じ窓が残っている（未対応。Issue #138・#139）
+  - §5.3 の Skip 累計（`CumulativeBusinessSkipPolicy`）とサンプル05の取得件数は、リスタートで前回の値を引き継いで
+    足していく累計なので、Step ごとに、値を持つ実行のうち最後の実行の値を使う。再実行の Step の `ExecutionContext` が
+    前回の写しで始まっても、写しも同じ累計を持つので、実行を区別する ID は要らない（全実行の値を足すと二重に数える）。
+    Issue #138・#139 で、Job の `ExecutionContext` ではなく Step の `ExecutionContext` から読むよう直した
 - TLA+ の仕様 `docs/tla/restart-resume/`（§6.4）では、件数で位置を合わせる再開と、Step の `ExecutionContext` に保存する
   Skip 上限の累計の正しさを、Step の完了の記録から Job の `ExecutionContext` の保存までの間に落ちる場合も含めて確かめている。
   Job の `ExecutionContext` の保存の窓による警告の消失（Issue #138）と件数の突き合わせの誤り（Issue #139）は、
-  MC_skip_warn・MC_count_read_window・MC_count_api_window で違反が出る（未修正）
+  Step の `ExecutionContext` から読む直した形では MC_skip_warn・MC_count_read_window・MC_count_api_window で違反が出ない。
+  この直した形の判定は、実行ごとの Step の `ExecutionContext`（再実行の Step が前回の写しで始まることを含む）から、
+  実装と同じ選び方（Skip 累計・取得件数は上のとおり最後の実行の値。件数 API の件数は batch-sample/docs/sample05-api-import.md の
+  とおり、件数を書いた実行の ID も見る）で選んだ値で行い、真の値で書いた不変条件と比べる。
+  選び方を誤らせる（最初の実行の値を使う、取得件数で全実行の値を足す等）と違反が出ることも確かめた（docs/tla/README.md §4.2）。
+  ただし件数 API の件数を書いた実行の ID の絞り込みは、仕様の範囲では外しても結果が変わらない（件数 Step が完了するのは
+  件数をコミットした実行なので、写しの件数が選ばれる場面が無い）。仕様で確かめたのは最後の実行の値を選ぶことまでで、
+  ID の絞り込みは念のための防御である。
+  Job の `ExecutionContext` から読む直す前の形（MC_skip_warn_jobec・MC_count_read_window_jobec・MC_count_api_window_jobec）では違反が出る
 - **成功済みジョブの同一パラメータ再実行はエラーになる**のが正しい挙動（誤操作防止）。意図的な再処理は業務パラメータ（処理対象日等）を変えて実行する
 
 ### 6.2 冪等性
