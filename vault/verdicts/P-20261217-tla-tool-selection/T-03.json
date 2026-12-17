@@ -1,0 +1,39 @@
+{
+  "task": "P-20261217-tla-tool-selection/T-03",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-17 18:07",
+  "criteria": [
+    {
+      "text": "見出しと番号を変えていない：`grep -c '^## ' docs/tla/README.md` が 7、`grep -c -e '^## 7. ツールの選定' -e '^### 7.1 採用したツール' -e '^### 7.2 選定基準' -e '^### 7.3 取得元' -e '^### 7.4 比べた候補' -e '^### 7.5 版を上げる手順' docs/tla/README.md` が 6 である",
+      "ok": true,
+      "note": "実行コマンド（worktree で）: `grep -c '^## ' docs/tla/README.md` / 出力: 7。6見出しの `grep -c -e ...` / 出力: 6。T-03 の差分（35b7a13）も §7.4・§7.5 の本文行だけで見出し行の変更なし"
+    },
+    {
+      "text": "（指摘1）Java の要件の記述箇所がすべて手順に挙がっている：`grep -c 'Java の要件が変わったときは、§2 の「Java 11 以上と curl」の箇条と `scripts/tla-check.sh` の8行目のコメントも直す' docs/tla/README.md` が 1 である",
+      "ok": true,
+      "note": "実行コマンド: 基準の `grep -c` / 出力: 1（268行目、§7.5 手順4の末尾）。参照先の実在も確認: README 38行目に「Java 11 以上と curl」の箇条、`sed -n 8p scripts/tla-check.sh` が「（Java 11 以上と curl、sha256sum または shasum が要る）」のコメント"
+    },
+    {
+      "text": "（指摘2）§7.3 の事実が確かめ直す対象に入っている：`grep -c '§7.3 の事実（Maven 系のリポジトリの配布の状況）も確かめ直し、正式版が Maven Central に出ていれば §7.3 の取得元の理由を見直す' docs/tla/README.md` が 1 である",
+      "ok": true,
+      "note": "実行コマンド: 基準の `grep -c` / 出力: 1（§7.5 手順4の中、267行目）"
+    },
+    {
+      "text": "（指摘3）ダイジェストが無い場合の手順がある：`grep -c 'リリースのページにダイジェストが出ていないときは' docs/tla/README.md` が 1 である",
+      "ok": true,
+      "note": "実行コマンド: 基準の `grep -c` / 出力: 1（§7.5 手順2の SHA-256 の文の後ろ。「別の端末（またはネットワーク）で2回取得した jar の値が一致することを確かめ、そのことを PR に書く」まで書かれている）"
+    },
+    {
+      "text": "（指摘4）時相論理の性質の構文の表記が実際と合っている：`grep -c '`PROPERTY` または `PROPERTIES`' docs/tla/README.md` が 1、`grep -c '性質（`PROPERTY`。' docs/tla/README.md` が 0 である",
+      "ok": true,
+      "note": "実行コマンド: 基準の2つの `grep -c` / 出力: 1 と 0。実際の構成とも一致: `grep -rlE '^PROPERTIES' --include=*.cfg docs | wc -l` → 8、`grep -rlE '^PROPERTY\\b' --include=*.cfg docs | wc -l` → 2"
+    },
+    {
+      "text": "`bash scripts/tla-check.sh 2>&1 | tail -1` の出力が「TLA+ モデル検査: 38 件中 38 件が期待どおり」である（CI の tla ジョブと同じ検査）",
+      "ok": true,
+      "note": "実行コマンド（worktree で、JAVA_HOME=java-25）: `bash scripts/tla-check.sh` / 終了コード 0、末尾: TLA+ モデル検査: 38 件中 38 件が期待どおり。`git diff main --stat -- scripts .github docs` は docs/tla/README.md の1ファイルのみ（scripts・CI 設定は不変）"
+    }
+  ],
+  "reasons": []
+}
