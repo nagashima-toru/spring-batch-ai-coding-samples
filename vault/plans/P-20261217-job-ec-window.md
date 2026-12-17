@@ -1,6 +1,6 @@
 ---
 id: P-20261217-job-ec-window
-status: approved
+status: done
 ---
 # ゴール
 
