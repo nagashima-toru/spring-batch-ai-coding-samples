@@ -37,6 +37,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import com.example.batch.core.exception.BusinessException;
 import com.example.batch.core.exception.RetryableSystemException;
 import com.example.batch.core.execution.BatchExitCodes;
+import com.example.batch.core.item.CountingItemStreamReader;
 import com.example.batch.core.item.ResumeKeyCheckingItemReader;
 import com.example.batch.sample.AbstractJobIT;
 import com.sun.net.httpserver.HttpServer;
@@ -71,6 +72,10 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
 
     /** 真の間、page=2 に U006 を足して6件（チャンクサイズ3のちょうど倍数）にする。 */
     private static volatile boolean sixUsers;
+
+    /** 取込 Step の ExecutionContext に取得件数（コミット済みの件数の累計）を保存するキー。 */
+    private static final String READ_COUNT_KEY = CountingItemStreamReader.countKey(
+            Sample05JobConfig.USER_READ_COUNTER_NAME);
 
     @Autowired
     private JobOperator jobOperator;
@@ -247,10 +252,11 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         JobExecution restarted = jobOperator.restart(failed);
 
         assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        // リスタートでは続きの2件（U004・U005）だけを読む。取得件数は前回から引き継いだ読込位置（累計）から求めて上書きし、
+        // リスタートでは続きの2件（U004・U005）だけを読む。取得件数は前回から引き継いだ件数（累計）に足して数え、
         // 5件になって件数APIの5件と一致する
         assertThat(findStep(restarted, "sample05.01ImportStep").getReadCount()).isEqualTo(2);
-        assertThat(restarted.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
+        assertThat(findStep(restarted, "sample05.01ImportStep").getExecutionContext().getLong(READ_COUNT_KEY))
+                .isEqualTo(5L);
         assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(apiUserMapper.count()).isEqualTo(5);
     }
@@ -267,7 +273,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
         StepExecution failedImport = findStep(failed, "sample05.01ImportStep");
         assertThat(failedImport.getWriteCount()).isZero();
-        assertThat(failed.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isZero();
+        // 件数をコミットしていないため、取得件数のキーが無いか0件
+        assertThat(failedImport.getExecutionContext().getLong(READ_COUNT_KEY, 0L)).isZero();
         // Spring Batch 6.0.5 では、失敗した実行の readCount にロールバックしたチャンクの読込件数も入る（Issue #79 の再現。
         // 観測値は2）。Spring Batch の内部の挙動なので assert はしない。取得件数が readCount に依存しないことは上の0件で確かめる
 
@@ -276,7 +283,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
 
         assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(findStep(restarted, "sample05.01ImportStep").getReadCount()).isEqualTo(5);
-        assertThat(restarted.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
+        assertThat(findStep(restarted, "sample05.01ImportStep").getExecutionContext().getLong(READ_COUNT_KEY))
+                .isEqualTo(5L);
         assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(apiUserMapper.count()).isEqualTo(5);
     }
@@ -294,7 +302,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
                 .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
         assertThat(findStep(execution, "sample05.01ImportStep").getProcessSkipCount()).isEqualTo(1);
         // Skip した U003 も API から取得した件なので、取得件数は5件のまま件数APIの5件と一致する
-        assertThat(execution.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
+        assertThat(findStep(execution, "sample05.01ImportStep").getExecutionContext().getLong(READ_COUNT_KEY))
+                .isEqualTo(5L);
         assertThat(findStep(execution, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(apiUserMapper.count()).isEqualTo(4);
     }
@@ -438,7 +447,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
 
         assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
         // 2チャンク（3件＋3件）をコミットした後、終端の null だけを読む空のチャンクでも取得件数が保存される
-        assertThat(execution.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(6L);
+        assertThat(findStep(execution, "sample05.01ImportStep").getExecutionContext().getLong(READ_COUNT_KEY))
+                .isEqualTo(6L);
         assertThat(findStep(execution, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(apiUserMapper.count()).isEqualTo(6);
     }
@@ -472,12 +482,13 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(stoppedImport.getExecutionContext()
                 .getLong(ResumeKeyCheckingItemReader.positionKey(Sample05JobConfig.USER_RESUME_NAME)))
                 .isEqualTo(5L);
-        assertThat(stopped.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
+        assertThat(stoppedImport.getExecutionContext().getLong(READ_COUNT_KEY)).isEqualTo(5L);
 
         JobExecution restarted = jobOperator.restart(stopped);
 
         assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        assertThat(restarted.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
+        assertThat(findStep(restarted, "sample05.01ImportStep").getExecutionContext().getLong(READ_COUNT_KEY))
+                .isEqualTo(5L);
         assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(apiUserMapper.count()).isEqualTo(5);
     }
@@ -531,7 +542,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(apiUserMapper.count()).isEqualTo(2);
         // JSON用Reader（sample05UserJsonReader）の読込位置から取得件数を求めている
-        assertThat(execution.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(2L);
+        assertThat(findStep(execution, "sample05.01ImportStep").getExecutionContext().getLong(READ_COUNT_KEY))
+                .isEqualTo(2L);
         assertThat(USERS_REQUESTS.get()).isZero();
         assertThat(COUNT_REQUESTS.get()).isZero();
         assertThat(execution.getStepExecutions()).extracting(StepExecution::getStepName)

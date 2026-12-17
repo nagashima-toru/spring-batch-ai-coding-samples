@@ -45,6 +45,24 @@ class ApiUserCountTaskletTest {
     }
 
     @Test
+    void 件数を保存する場合＿件数を書いたStepExecutionのIDも記録する() throws Exception {
+        when(httpClient.get(eq(BASE_URL + "/users/count"), eq(ApiUserCountResponse.class), any(Map.class)))
+                .thenReturn(new ApiUserCountResponse(3));
+        ApiUserCountTasklet tasklet = new ApiUserCountTasklet(httpClient, BASE_URL, "tok");
+        StepExecution restartedStep = new StepExecution(7L, "sample05.00UserCountStep",
+                new JobExecution(2L, new JobInstance(1L, "sample05ApiImportJob"), new JobParameters()));
+        // リスタートで再実行する Step の ExecutionContext は前回の実行の写しで始まる
+        restartedStep.getExecutionContext().putLong(ApiUserCountTasklet.COUNT_KEY, 5L);
+        restartedStep.getExecutionContext().putLong(ApiUserCountTasklet.COUNT_STEP_EXECUTION_ID_KEY, 1L);
+
+        tasklet.execute(new StepContribution(restartedStep), null);
+
+        assertThat(restartedStep.getExecutionContext().getLong(ApiUserCountTasklet.COUNT_KEY)).isEqualTo(3L);
+        assertThat(restartedStep.getExecutionContext().getLong(ApiUserCountTasklet.COUNT_STEP_EXECUTION_ID_KEY))
+                .isEqualTo(7L);
+    }
+
+    @Test
     void 件数APIのレスポンスが空の場合_SystemExceptionをスローする() {
         when(httpClient.get(eq(BASE_URL + "/users/count"), eq(ApiUserCountResponse.class), any(Map.class)))
                 .thenReturn(null);
