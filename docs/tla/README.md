@@ -29,7 +29,8 @@
 bash scripts/tla-check.sh
 ```
 
-- tla2tools.jar（TLA+ Tools v1.7.4）を `target/tla/` に取得し、SHA-256 を確かめてから使う。jar はリポジトリに入れない
+- tla2tools.jar（TLA+ Tools v1.7.4）を `target/tla/` に取得し、SHA-256 を確かめてから使う。jar はリポジトリに入れない。
+  ツール・版・取得元の選定の理由は §7
 - 各モデルの結果が `expected-results.tsv` と一致すれば合格。違反を期待するモデルは、その違反が出れば合格とする
 - 違反を期待するモデルは1ワーカー（`-workers 1`）で検査する。不変条件を複数並べた構成でも、最初に報告される
   違反が実行ごとに変わらないようにするため。違反を期待しないモデルは `-workers auto` で検査する
@@ -207,3 +208,54 @@ blind/ の仕様とコメントはブラインド試験の原文として英語�
   （保存の順序・Reader の位置合わせ）は、コード・バイトコードを読んで確かめ、結合テスト（`ResumeKeyCheckAcrossRestartIT` 等）で裏付けた
 - チャンクサイズは1に抽象化しており、ロールバックしたチャンクの中の扱いは見ていない
 - 書込時の Skip（スキャン）とリスタートの組み合わせは見ていない
+
+## 7. ツールの選定
+
+TLA+ の仕様を確かめるツールに何を使い、どこから取得するかと、その理由（Issue #151）。ここに書く配布の状況・ライセンス・
+各ツールの性質は、2026-10 時点の tlaplus/tlaplus のリリース一覧・リポジトリの README と Apalache の公式文書で確認した。
+
+### 7.1 採用したツール
+
+TLA+ Tools（tla2tools.jar）の TLC v1.7.4 を使う。tla2tools.jar は、構文の検査（SANY）とモデル検査（TLC）を1つの jar に
+まとめたもの。v1.7.4（The Xenophanes release）は、2026-10 時点のリリース一覧で Latest の正式版である。新しい v1.8.0
+（The Clarke release）と rolling は Pre-release なので使わない。
+
+### 7.2 選定基準
+
+| 基準 | TLC v1.7.4 での事実 |
+|---|---|
+| 公式の配布元と保守 | TLA+ の公式のツール群として、tlaplus/tlaplus が GitHub で配布・保守している |
+| ライセンス | MIT License（tlaplus/tlaplus のリポジトリの README） |
+| 検査できる性質 | 不変条件（安全性）と時相論理の性質（liveness。公平性 `WF_` を含む）の両方を検査できる。このリポジトリは両方を使う（§7.4） |
+| 実行に要る環境 | Java 11 以上（「The TLA⁺ tools require Java 11+ to run.」）。CI は JDK 25（Temurin）で動かす。取得と確認に、`scripts/tla-check.sh` が使う curl と、sha256sum または shasum が要る |
+| 版の固定と取得元 | 版 v1.7.4 と jar の SHA-256 を `scripts/tla-check.sh` に固定し、GitHub のリリースから取得してハッシュを確かめてから使う（§7.3） |
+
+### 7.3 取得元
+
+正式版は GitHub のリリースでだけ配られる。Maven 系のリポジトリには開発途中版（SNAPSHOT）しか無い。tla2tools は
+central.sonatype.org の `org/lamport/tla2tools/` に 1.8.0-SNAPSHOT として定期的に公開されているが、正式版ではない。
+Maven Central（repo1.maven.org）の `org/lamport/tla2tools` には正式版が無い（404）。
+
+だから tla2tools.jar は Maven の依存としては取得せず、GitHub のリリースから版とハッシュを固定して取得する。取得方法
+（`scripts/tla-check.sh` が curl で GitHub のリリースから取得し、SHA-256 を確かめる）は変えない。
+
+### 7.4 比べた候補
+
+このリポジトリには、不変条件のほかに時相論理の性質（`PROPERTY`。CanRunAgain・EventuallyAllDone・RestartRecovers）を
+検査する構成が10件あり（`MC_*.cfg` 38件のうち）、仕様に公平性（`WF_`）の指定が4箇所ある。liveness を検査できない
+ツールでは、これらの構成を確かめられない。
+
+| 候補 | 何をするツールか | 採否と理由 |
+|---|---|---|
+| TLC（採用） | 状態を列挙するモデル検査。反例（違反に至る手順）を自動で探す | 採る。不変条件と時相論理の性質（公平性を含む）の両方を検査でき、§7.2 の基準をすべて満たす |
+| Apalache | 記号的なモデル検査。実行の長さに上限を置いて検査する（有界） | 採らない。公式文書に「In general, we do not support checking liveness properties」とあり、安全性（不変条件）しか確かめられない（liveness-to-safety の変換を除く）。このリポジトリには時相論理の性質を検査する構成が10件・公平性の指定が4箇所ある。ほかに、型注釈が要る場合があり、検査は有界である |
+| TLAPS | 証明系。人が証明を書き、それを機械で確かめる | 採らない。人が証明を書く証明系で、反例を自動で探すモデル検査ではないため、設計の誤りを見つける用途に合わない |
+
+### 7.5 版を上げる手順
+
+1. tlaplus/tlaplus の GitHub のリリースから、Pre-release でない正式版を選ぶ
+2. `scripts/tla-check.sh` の `TLA_VERSION` と `TLA_SHA256` を、新しい版と、その版の tla2tools.jar の SHA-256 に書き換える
+3. README の版の表記を直す（§2 の取得の説明の箇条、§2 の1つのモデルを検査する例の jar 名、§7.1）
+4. `bash scripts/tla-check.sh` で全モデルを検査する。結果が変わったモデルは原因を調べる（`expected-results.tsv` を
+   結果に合わせて書き換えるだけで済ませない）
+5. CI の tla ジョブが通ることを確かめる
