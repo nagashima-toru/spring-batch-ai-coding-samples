@@ -1,0 +1,44 @@
+{
+  "task": "P-20261217-job-ec-window/T-03",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-17 09:55",
+  "criteria": [
+    {
+      "text": "単体テストを1件足している：`grep -c 'void Skipした取込Stepの完了の記録後にJobのExecutionContextを保存する前に落ちた場合＿リスタートで完走すると警告終了にする()' batch-core/src/test/java/com/example/batch/core/listener/LoggingJobExecutionListenerAcrossRestartTest.java` が `1`、`grep -c '@Test' batch-core/src/test/java/com/example/batch/core/listener/LoggingJobExecutionListenerAcrossRestartTest.java` が `1`",
+      "ok": true,
+      "note": "worktree で実行。実行コマンド: `grep -c 'void Skipした取込Step…警告終了にする()' <単体テスト>` / 出力: 1。`grep -c '@Test' <単体テスト>` / 出力: 1"
+    },
+    {
+      "text": "直す前のコードではこのテストクラスが失敗する：`JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 ./mvnw clean test -pl batch-core -Dtest=LoggingJobExecutionListenerAcrossRestartTest -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | grep -c 'BUILD FAILURE'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: `JAVA_HOME=… ./mvnw clean test -pl batch-core -Dtest=LoggingJobExecutionListenerAcrossRestartTest -Dsurefire.failIfNoSpecifiedTests=false`（出力を /tmp/v-t03-ut.log に保存）/ 終了コード1、`grep -c 'BUILD FAILURE'` の出力: 1。git diff --merge-base main で batch-core/src/main・batch-sample/src/main に変更が無いこと（直す前のコード）を確認"
+    },
+    {
+      "text": "失敗は足したテスト1件のアサーションの失敗で、警告にならなかったことによる（上の実行の後に確かめる）：`grep -c 'Tests run: 1, Failures: 1, Errors: 0, Skipped: 0' batch-core/target/surefire-reports/com.example.batch.core.listener.LoggingJobExecutionListenerAcrossRestartTest.txt` が `1`、`grep -c 'COMPLETED_WITH_WARNING' batch-core/target/surefire-reports/com.example.batch.core.listener.LoggingJobExecutionListenerAcrossRestartTest.txt` が `1` 以上",
+      "ok": true,
+      "note": "上の実行直後に実行。`grep -c 'Tests run: 1, Failures: 1, Errors: 0, Skipped: 0' <レポート>` / 出力: 1。`grep -c 'COMPLETED_WITH_WARNING' <レポート>` / 出力: 1。レポートの要点: expected: \"COMPLETED_WITH_WARNING\" but was: \"COMPLETED\""
+    },
+    {
+      "text": "結合テストを1件足し、既存のテストを残している：`grep -c 'void 取込StepでSkipし完了の記録後にJobのExecutionContextを保存する前に落ちた場合＿リスタートで完走すると警告終了にする()' batch-sample/src/test/java/com/example/batch/sample/job05_api_import/Sample05ApiImportJobIT.java` が `1`、`grep -c '@Test' batch-sample/src/test/java/com/example/batch/sample/job05_api_import/Sample05ApiImportJobIT.java` が `12`",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'void 取込StepでSkipし…警告終了にする()' Sample05ApiImportJobIT.java` / 出力: 1。`grep -c '@Test' Sample05ApiImportJobIT.java` / 出力: 12。`git diff --merge-base main -- <IT> | grep -c '^-.*@Test'` / 出力: 0（削除行なし、既存テストは残っている）"
+    },
+    {
+      "text": "テストコード（結合テストを含む）がコンパイルでき、静的解析を通る：`JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 ./mvnw clean verify -DskipTests -DskipITs -Djacoco.haltOnFailure=false 2>&1 | grep -c 'INFO. BUILD SUCCESS'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: `JAVA_HOME=… ./mvnw clean verify -DskipTests -DskipITs -Djacoco.haltOnFailure=false` / 終了コード0、`grep -c 'INFO. BUILD SUCCESS'` の出力: 1、`You have 0 Checkstyle violations.` が3モジュールとも。結合テストは Docker が無いため実行していない（タスク票の決定済みのとおり。直した後に通ることは PR の CI で確かめる）"
+    },
+    {
+      "text": "足した2つのテストの流れと確かめる内容が決定済みのとおりで、直す前の Job の ExecutionContext のキーを定数ではなく文字列で書いている（verifier がコードを読んで確かめる）",
+      "ok": true,
+      "note": "確認方法: `git diff --merge-base main -- batch-core batch-sample` を読んだ。単体テスト: ApplicationContextRunner＋AutoConfigurations.of(BatchCoreAutoConfiguration.class)＋withBean(JobRepository, mock(JobRepository.class)) でリスナーを得る／JobInstance・JobExecution・StepExecution は実物（前回 FAILED に importStep ID10 COMPLETED・SKIP_COUNT_KEY=1、今回 COMPLETED に nextStep のみ・Job EC 空）／getJobExecutions(instance) が今回・前回を返す／assertThat(getExitCode()).isEqualTo(COMPLETED_WITH_WARNING.getExitCode())。結合テスト: invalidU003=true・reportedCount=5 で1回目（COMPLETED・警告・取込 Step Skip1 COMPLETED・突き合わせ COMPLETED）→ 突き合わせ Step と JobExecution を FAILED にして jobRepository.update、Job EC から文字列キー \"cumulativeBusinessSkipPolicy.skipCount.sample05.01ImportStep\"（CumulativeBusinessSkipPolicy の JOB_SKIP_COUNT_KEY_PREFIX＋Step 名と一致）を消して updateExecutionContext → restart、COMPLETED・警告・取込 Step 無し・突き合わせ COMPLETED を確認。ヘルパーの Javadoc に窓の説明と判定に影響しない旨あり。`grep -n 'JOB_' <IT>` の出力なし（定数名はコメントにも無い）。本体コードの変更なし"
+    },
+    {
+      "text": "「進捗」に、直す前のコードで結合テストを実行した場合に終了コードが `COMPLETED`（0）になって失敗する理由が書かれている",
+      "ok": true,
+      "note": "確認方法: worktree の vault/tasks/P-20261217-job-ec-window/T-03.md の「進捗」を読んだ（収集コミット f704577）。「リスタートでは取込 Step が飛ばされ今回の Skip 件数は0、Job の ExecutionContext から累計のキーを消したので直す前の LoggingJobExecutionListener は警告にせず終了コードが COMPLETED（0）のままになり、アサーションで失敗する」旨の記述あり"
+    }
+  ],
+  "reasons": []
+}
