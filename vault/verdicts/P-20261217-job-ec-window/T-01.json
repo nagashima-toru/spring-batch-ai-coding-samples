@@ -1,0 +1,39 @@
+{
+  "task": "P-20261217-job-ec-window/T-01",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-17 09:55",
+  "criteria": [
+    {
+      "text": "全モデルが期待どおり：`bash scripts/tla-check.sh 2>&1 | tail -1` の出力が `TLA+ モデル検査: 38 件中 38 件が期待どおり`",
+      "ok": true,
+      "note": "実行コマンド: `cd <worktree> && JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 bash scripts/tla-check.sh` / 出力: 終了コード0、末尾 `TLA+ モデル検査: 38 件中 38 件が期待どおり`。restart-resume の MC_skip_warn・MC_count_read_window・MC_count_api_window は `OK ...: ok`、*_jobec の3構成は各 Invariant 違反で OK。expected-results.tsv の差分は該当3行の期待の変更と新3行の追加だけで、ほかの11構成の期待は不変"
+    },
+    {
+      "text": "窓の3モデルが違反なしを期待している：`grep -c 'restart-resume/MC_skip_warn.cfg.ok' docs/tla/expected-results.tsv`・`grep -c 'restart-resume/MC_count_read_window.cfg.ok' docs/tla/expected-results.tsv`・`grep -c 'restart-resume/MC_count_api_window.cfg.ok' docs/tla/expected-results.tsv` がどれも `1`",
+      "ok": true,
+      "note": "実行コマンド: 記載の3つの `grep -c`（worktree で実行） / 出力: 1・1・1。目的との一致も確認: 3構成の .cfg は `ReadStepEc = TRUE`・`JobEcWindow = TRUE` で窓を含んだまま、tla-check.sh の実行で実際に違反なし（ok）だった"
+    },
+    {
+      "text": "直す前の形の違反を期待する3構成がある：`grep -c 'restart-resume/MC_skip_warn_jobec.cfg.Invariant:WarnIfSkipped' docs/tla/expected-results.tsv`・`grep -c 'restart-resume/MC_count_read_window_jobec.cfg.Invariant:NoFalseCountNG' docs/tla/expected-results.tsv`・`grep -c 'restart-resume/MC_count_api_window_jobec.cfg.Invariant:CountCheckNotSkipped' docs/tla/expected-results.tsv` がどれも `1`",
+      "ok": true,
+      "note": "実行コマンド: 記載の3つの `grep -c` / 出力: 1・1・1。`diff MC_<名>.cfg MC_<名>_jobec.cfg` は `ReadStepEc = TRUE`→`FALSE` の1行だけ、`.tla` は MODULE 名の1行だけが異なる（3構成とも）。tla-check.sh の実行で3構成とも期待どおりの Invariant 違反だった"
+    },
+    {
+      "text": "restart-resume の全構成が新しい定数を決めている：`grep -rL 'ReadStepEc' docs/tla/restart-resume --include=MC_*.cfg` の出力が空。`grep -rl 'ReadStepEc = FALSE' docs/tla/restart-resume` の出力が `MC_skip_warn_jobec.cfg`・`MC_count_read_window_jobec.cfg`・`MC_count_api_window_jobec.cfg` の3行だけ",
+      "ok": true,
+      "note": "実行コマンド: `grep -rL 'ReadStepEc' docs/tla/restart-resume --include=MC_*.cfg` / 出力: 空。`grep -rl 'ReadStepEc = FALSE' docs/tla/restart-resume` / 出力: docs/tla/restart-resume/MC_count_api_window_jobec.cfg・MC_skip_warn_jobec.cfg・MC_count_read_window_jobec.cfg の3行だけ"
+    },
+    {
+      "text": "README に直した形と直す前の形の行がある：`grep -c '^. MC_skip_warn_jobec . ' docs/tla/README.md`・`grep -c '^. MC_count_read_window_jobec . ' docs/tla/README.md`・`grep -c '^. MC_count_api_window_jobec . ' docs/tla/README.md` がどれも `1`",
+      "ok": true,
+      "note": "実行コマンド: 記載の3つの `grep -c` / 出力: 1・1・1。`git diff --merge-base main -- docs/tla/README.md` で、§4.2 の MC_skip_warn・MC_count_read_window・MC_count_api_window の行が直した形・期待「違反なし」に書き換わり、§4.2 本文に ReadStepEc の説明、§5 の #138・#139 の行の対応列が「Issue #138・#139 の PR」になっていることも確認"
+    },
+    {
+      "text": "未修正・未対応の記述が TLA+ の文書に残っていない：`grep -rn '未[対修]' docs/tla` の出力が空",
+      "ok": true,
+      "note": "実行コマンド: `grep -rn '未[対修]' docs/tla` / 出力: 空（終了コード1）"
+    }
+  ],
+  "reasons": []
+}
