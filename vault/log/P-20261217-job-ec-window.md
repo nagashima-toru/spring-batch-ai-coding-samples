@@ -27,3 +27,4 @@
 - 2026-12-17 10:20 T-07 worktree path=/home/claude/spring-batch-ai-coding-samples/.claude/worktrees/agent-p1217j-t07 branch=worktree-agent-p1217j-t07 plan_head=f6ff235eda1f89bfab8834d7d95a3178e5abef95
 - 2026-12-17 10:20 T-07 doing→review attempt=1 creator=sonnet
 - 2026-12-17 10:26 T-07 review→blocked attempt=1 verifier=sonnet 人の判断が必要
+- 2026-12-17 10:28 T-07 blocked→todo 人の指示: /plan unblock P-20261217-job-ec-window T-07
