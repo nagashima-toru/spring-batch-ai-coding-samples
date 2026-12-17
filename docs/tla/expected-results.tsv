@@ -19,9 +19,12 @@ docs/tla/restart-resume/MC_api_delete_insert.cfg	Invariant:NoLostSurvivor
 docs/tla/restart-resume/MC_api_delete_insert_keycheck.cfg	ok
 docs/tla/restart-resume/MC_ann.cfg	Invariant:NoLostSurvivor
 docs/tla/restart-resume/MC_ann_keycheck.cfg	ok
-docs/tla/restart-resume/MC_skip_warn.cfg	Invariant:WarnIfSkipped
-docs/tla/restart-resume/MC_count_read_window.cfg	Invariant:NoFalseCountNG
-docs/tla/restart-resume/MC_count_api_window.cfg	Invariant:CountCheckNotSkipped
+docs/tla/restart-resume/MC_skip_warn.cfg	ok
+docs/tla/restart-resume/MC_count_read_window.cfg	ok
+docs/tla/restart-resume/MC_count_api_window.cfg	ok
+docs/tla/restart-resume/MC_skip_warn_jobec.cfg	Invariant:WarnIfSkipped
+docs/tla/restart-resume/MC_count_read_window_jobec.cfg	Invariant:NoFalseCountNG
+docs/tla/restart-resume/MC_count_api_window_jobec.cfg	Invariant:CountCheckNotSkipped
 docs/projects/order-daily-sales/tla/MC_v13.cfg	Invariant:DetailMatchesInput
 docs/projects/order-daily-sales/tla/MC_v13pk.cfg	Invariant:NoPkViolation
 docs/projects/order-daily-sales/tla/MC_v14.cfg	ok

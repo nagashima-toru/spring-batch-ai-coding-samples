@@ -33,19 +33,32 @@
 \* 2 と 3 の間で落ちると、afterStep が Job EC に書いた値は DB に残らない。リスタートでは COMPLETED の Step は
 \* 飛ばされ（今回の JobExecution の StepExecution にも入らない）、Job EC は保存した値から始まる。
 \* 1 と 2 の間で落ちた場合は Step が COMPLETED でないので、その Step をやり直す（Crash で表す）。
-\* 今の実装でこの窓にかかわる値（コードを読んで確認。Issue #138・#139）:
-\*   - CumulativeBusinessSkipPolicy: 累計を Step の EC にコミットと同じトランザクションで保存し（Skip 上限の判定は
-\*     こちらを使う）、afterStep で Job EC にも書く。LoggingJobExecutionListener.isWarning は、今回の
-\*     JobExecution の StepExecution の Skip 件数と、Job EC の累計だけから警告（終了コード2）を決める
-\*   - sample05（Sample05JobConfig。Step の順は 件数 Step → 取込 Step → 件数突き合わせ Step）:
-\*     件数 API の件数は ApiUserCountTasklet が件数 Step の EC に保存し、ExecutionContextPromotionListener が
-\*     件数 Step の終了時に Job EC へ写す。取得件数は CountingItemStreamReader が取込 Step の EC に保存し、
-\*     ApiUserReadCountListener が取込 Step の終了時に Job EC へ書く。突き合わせの Tasklet は Job EC から読み、
-\*     件数 API の件数が無ければ突き合わせを飛ばし、取得件数が無ければ 0 件として比べる
+\* この窓にかかわる値の読み方は定数 ReadStepEc で選ぶ（Issue #138・#139）。
+\* ReadStepEc が TRUE なら直した後の実装（コードは Issue #138・#139 の PR）:
+\*   - CumulativeBusinessSkipPolicy: 累計を Step の EC にコミットと同じトランザクションで保存する（Skip 上限の判定も
+\*     これを使う）。LoggingJobExecutionListener は、今回の JobExecution の StepExecution の Skip 件数に加え、
+\*     JobRepository から全実行の Step の EC の Skip 累計を読み、Step ごとに最後の実行の値を使って警告（終了コード2）を
+\*     決める。累計なので最後の実行の値がそのまま全実行分になる（このモデルの committedSkips）。BusinessSkipPolicy
+\*     （Cumulative = FALSE）は Step の EC に累計を書かないので、今回の実行の件数だけで決まる
+\*   - sample05（Sample05JobConfig。Step の順は 件数 Step → 取込 Step → 件数突き合わせ Step）: 突き合わせの Tasklet が
+\*     JobRepository から件数 Step の EC（件数 API の件数）と取込 Step の EC（CountingItemStreamReader の取得件数）を
+\*     読んで比べる。件数 API の件数は書いた実行の ID で区別する。どちらの Step の EC もコミットと同じ
+\*     トランザクションで保存されるので、Job EC の保存の前に落ちても値は残る
+\* ReadStepEc が FALSE なら直す前の実装（Job EC から読む。Issue #138・#139 の前）:
+\*   - CumulativeBusinessSkipPolicy は累計を Step の EC に保存し、afterStep で Job EC にも書く。
+\*     LoggingJobExecutionListener.isWarning は、今回の JobExecution の StepExecution の Skip 件数と、Job EC の累計だけ
+\*     から警告を決める
+\*   - sample05: 件数 API の件数は ApiUserCountTasklet が件数 Step の EC に保存し、ExecutionContextPromotionListener が
+\*     件数 Step の終了時に Job EC へ写す。取得件数は ApiUserReadCountListener が取込 Step の終了時に Job EC へ書く。
+\*     突き合わせの Tasklet は Job EC から読み、件数 API の件数が無ければ突き合わせを飛ばし、取得件数が無ければ
+\*     0 件として比べる
+\* どちらの形でも afterStep の Job EC への書き込み（memJobEc・dbJobEc）は表しておき、判定に使うかだけを変える。
 \* 抽象化: 件数 Step は最初の実行の初めにコミットと完了の記録まで済んでいるものとし（件数 API の件数は Input0 の
 \* 長さ）、その後の Job EC の保存だけを別の動作にする。件数 Step がコミット・完了の記録の前に落ちる場合は、
-\* リスタートで件数 API を呼び直すだけなので表していない。取込 Step の後の Step（sample05 の件数突き合わせ、
-\* ほかのジョブの後続 Step）とジョブの終了処理は1つの動作 EndJob にまとめる。
+\* リスタートで件数 API を呼び直すだけなので表していない。そのため、件数 Step の再実行で件数 API の件数を写し直す
+\* こと（直した後の実装で、書いた実行の ID で区別する理由）もこの仕様では表していない。
+\* 取込 Step の後の Step（sample05 の件数突き合わせ、ほかのジョブの後続 Step）とジョブの終了処理は1つの動作 EndJob に
+\* まとめる。
 \* JobEcWindow = FALSE のときは、取込 Step の完了の記録・Job EC の保存・ジョブの終了を1つの動作にする
 \* （Issue #128・#135 だけを見る構成。この窓を入れる前の仕様と同じ振る舞い）。
 EXTENDS Naturals, Sequences, FiniteSets
@@ -60,6 +73,8 @@ CONSTANTS
     CountCheck,    \* TRUE: 完了時に件数を突き合わせる（sample05）
     CheckKey,      \* TRUE: リスタート時に再開位置のキーを照合する（#135 の修正案）
     JobEcWindow,   \* TRUE: Step の完了の記録から Job EC の保存までの間にプロセスが落ちうる
+    ReadStepEc,    \* TRUE: 警告と件数の突き合わせを JobRepository から読む Step の EC の値で決める（#138・#139 の修正）
+                   \* FALSE: Job EC の値で決める（直す前）
     MaxRestarts,
     MaxMutations
 
@@ -147,12 +162,19 @@ ReadNext ==
                              status, restarts, mutations>>
     /\ UNCHANGED <<pc, importDone, memJobEc, dbJobEc, warned, checked>>
 
-\* 後続の Step（sample05 の件数突き合わせ）とジョブの終了処理。Job EC の値から判定する。
-\* 件数 API の件数が無ければ突き合わせを飛ばし、取得件数が無ければ 0 件として比べる（不一致は異常終了で、
-\* リスタートでは直らない）。警告は今回の実行の Skip 件数と Job EC の累計から決める（LoggingJobExecutionListener）
-Outcome(ec) == IF CountCheck /\ ec.api # {} /\ ValueOf(ec.read) # ValueOf(ec.api) THEN "countNG" ELSE "completed"
-Warn(ec) == execSkips > 0 \/ ec.skip > 0
-Checked(ec) == CountCheck /\ ec.api # {}
+\* 後続の Step（sample05 の件数突き合わせ）とジョブの終了処理。不一致は異常終了で、リスタートでは直らない。
+\* ReadStepEc のとき（直した後）: 取得件数は取込 Step の EC の readCount、件数 API の件数は件数 Step の EC の値
+\* ApiCount（件数 Step は最初の実行の初めにコミットと完了の記録まで済んでいるので必ずある）で比べる。警告は
+\* 今回の実行の Skip 件数と、取込 Step の EC に保存された累計 committedSkips から決める（Cumulative = FALSE は
+\* Step の EC に累計を書かないので今回の実行の件数だけ）。
+\* ~ReadStepEc のとき（直す前）: Job EC の値から判定する。件数 API の件数が無ければ突き合わせを飛ばし、取得件数が
+\* 無ければ 0 件として比べる。警告は今回の実行の Skip 件数と Job EC の累計から決める
+Outcome(ec) ==
+    IF ReadStepEc
+    THEN IF CountCheck /\ readCount # ApiCount THEN "countNG" ELSE "completed"
+    ELSE IF CountCheck /\ ec.api # {} /\ ValueOf(ec.read) # ValueOf(ec.api) THEN "countNG" ELSE "completed"
+Warn(ec) == execSkips > 0 \/ (IF ReadStepEc THEN (Cumulative /\ committedSkips > 0) ELSE ec.skip > 0)
+Checked(ec) == CountCheck /\ (ReadStepEc \/ ec.api # {})
 
 \* 取込 Step が終端まで読んだ。afterStep が Job EC（メモリ上）に累計と取得件数を書き、StepExecution を COMPLETED で
 \* 保存する。窓が無ければ Job EC の保存とジョブの終了まで続けて行う
