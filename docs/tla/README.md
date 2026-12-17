@@ -244,7 +244,7 @@ Maven Central（repo1.maven.org）の `org/lamport/tla2tools` には正式版が
 
 ### 7.4 比べた候補
 
-このリポジトリには、不変条件のほかに時相論理の性質（`PROPERTY`。CanRunAgain・EventuallyAllDone・RestartRecovers）を
+このリポジトリには、不変条件のほかに時相論理の性質（`PROPERTY` または `PROPERTIES` の行。CanRunAgain・EventuallyAllDone・RestartRecovers）を
 検査する構成が10件あり（`MC_*.cfg` 38件のうち）、仕様に公平性の指定（`WF_`）が5つある（`docs/` 配下の `.tla` に書かれた `WF_` の数。4行・3ファイルにあり、1行に2つ書いた行がある）。
 liveness を検査できないツールでは、これらの構成を確かめられない。
 
@@ -258,11 +258,14 @@ liveness を検査できないツールでは、これらの構成を確かめ�
 
 1. tlaplus/tlaplus の GitHub のリリースから、Pre-release でない正式版を選ぶ
 2. `scripts/tla-check.sh` の `TLA_VERSION` と `TLA_SHA256` を、新しい版と、その版の tla2tools.jar の SHA-256 に書き換える。
-   SHA-256 は、GitHub のリリースのページに出ているアセットのダイジェストの値を取り、取得した jar を手元で `sha256sum`（または `shasum -a 256`）で計算した値と一致することを確かめてから書き込む
+   SHA-256 は、GitHub のリリースのページに出ているアセットのダイジェストの値を取り、取得した jar を手元で `sha256sum`（または `shasum -a 256`）で計算した値と一致することを確かめてから書き込む。
+   リリースのページにダイジェストが出ていないときは、別の端末（またはネットワーク）で2回取得した jar の値が一致することを確かめ、そのことを PR に書く
 3. README の版の表記を直す（§2 の取得の説明の箇条、§2 の1つのモデルを検査する例の jar 名、§7.1、§7.2 の表の見出し「TLC v1.7.4 での事実」と「版の固定と取得元」の行）
 4. §7.1 の事実（リリース名・確認した時点・Latest か Pre-release か）と §7.2 の事実（Java の要件・ライセンス）を新しい版で確かめ直す。
    確かめ直した結果に合わせて、§7.1 のリリース名（今は The Xenophanes release）・確認した時点・「v1.8.0 は Pre-release」の記述、
-   §7.2 の「実行に要る環境」「ライセンス」の行、§7 の前置きの確認した時点を直す
+   §7.2 の「実行に要る環境」「ライセンス」の行、§7 の前置きの確認した時点を直す。
+   §7.3 の事実（Maven 系のリポジトリの配布の状況）も確かめ直し、正式版が Maven Central に出ていれば §7.3 の取得元の理由を見直す。
+   Java の要件が変わったときは、§2 の「Java 11 以上と curl」の箇条と `scripts/tla-check.sh` の8行目のコメントも直す。
 5. `bash scripts/tla-check.sh` で全モデルを検査する。結果が変わったモデルは原因を調べる（`expected-results.tsv` を
    結果に合わせて書き換えるだけで済ませない）
 6. CI の tla ジョブが通ることを確かめる
