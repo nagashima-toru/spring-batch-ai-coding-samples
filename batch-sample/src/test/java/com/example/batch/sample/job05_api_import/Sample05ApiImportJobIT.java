@@ -341,19 +341,90 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
      * Job の ExecutionContext に累計が無い）を作る。突き合わせ Step がリスタートで再実行されることは、警告終了の判定に影響しない。</p>
      */
     private void simulateCrashAfterImportStepCompleted(JobExecution first) {
+        markCountCheckStepAndJobFailed(first);
+
+        // 直す前のコードが Job の ExecutionContext に書いていたキー（取込 Step の Skip の累計）を消す
+        first.getExecutionContext().remove("cumulativeBusinessSkipPolicy.skipCount.sample05.01ImportStep");
+        jobRepository.updateExecutionContext(first);
+    }
+
+    /**
+     * 完走した1回目の実行の突き合わせ Step と JobExecution を、是正手順で直した後と同じ FAILED（ExitStatus も FAILED）にして保存する。
+     * 終了時刻は1回目の完走時に記録された値が残っている。
+     */
+    private void markCountCheckStepAndJobFailed(JobExecution first) {
         StepExecution countCheck = findStep(first, "sample05.02CountCheckStep");
         countCheck.setStatus(BatchStatus.FAILED);
         countCheck.setExitStatus(ExitStatus.FAILED);
         jobRepository.update(countCheck);
 
-        // 終了時刻は1回目の完走時に記録された値が残っている
         first.setStatus(BatchStatus.FAILED);
         first.setExitStatus(ExitStatus.FAILED);
         jobRepository.update(first);
+    }
 
-        // 直す前のコードが Job の ExecutionContext に書いていたキー（取込 Step の Skip の累計）を消す
-        first.getExecutionContext().remove("cumulativeBusinessSkipPolicy.skipCount.sample05.01ImportStep");
+    @Test
+    void 取込Stepの完了の記録後にJobのExecutionContextを保存する前に落ちた場合＿リスタートの突き合わせが取込Stepの取得件数で通る()
+            throws Exception {
+        // Issue #139 の受け入れ条件1
+        reportedCount = 5;
+
+        // 1回目：件数 Step・取込 Step・突き合わせ Step がすべて COMPLETED になり、ジョブは正常に完走する
+        JobExecution first = jobOperator.start(job, uniqueParameters()
+                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
+                .toJobParameters());
+
+        assertThat(first.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(first.getExitStatus().getExitCode()).isEqualTo(ExitStatus.COMPLETED.getExitCode());
+        assertThat(findStep(first, "sample05.01ImportStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+
+        // 実際の窓では JobExecution は STARTED のまま残り、是正手順で FAILED に直してからリスタートする。その時、
+        // 突き合わせ Step は1回目では動いていない。ここでは1回目を完走させてから突き合わせ Step と JobExecution を
+        // FAILED に直し、Job の ExecutionContext から取得件数を消すことで、同じ状態（件数 Step・取込 Step は COMPLETED、
+        // Job の ExecutionContext に取得件数が無い）を作る。突き合わせ Step がリスタートで再実行されることは判定に影響しない
+        markCountCheckStepAndJobFailed(first);
+        // 直す前のコードが Job の ExecutionContext に書いていたキー（取込 Step の取得件数）を消す
+        first.getExecutionContext().remove("apiUserReadCount");
         jobRepository.updateExecutionContext(first);
+
+        JobExecution restarted = jobOperator.restart(first);
+
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(restarted.getExitStatus().getExitCode()).isEqualTo(ExitStatus.COMPLETED.getExitCode());
+        assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        // 取込 Step は完了済みなのでリスタートでは実行されない。突き合わせは取込 Step が記録した取得件数（5件）で通る
+        assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
+                .doesNotContain("sample05.01ImportStep");
+    }
+
+    @Test
+    void 件数Stepの完了の記録後にJobのExecutionContextを保存する前に落ちた場合＿リスタートで突き合わせを飛ばさず取りこぼしで異常終了する()
+            throws Exception {
+        // Issue #139 の受け入れ条件2
+        reportedCount = 6; // ユーザーAPIは5件しか返さない（取りこぼし）
+
+        // 1回目：取得件数5件と件数APIの6件が合わず、突き合わせ Step が FAILED、ジョブも FAILED で終わる
+        JobExecution first = jobOperator.start(job, uniqueParameters()
+                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
+                .toJobParameters());
+
+        assertThat(first.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(findStep(first, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
+
+        // 実際の窓では JobExecution は STARTED のまま残り、是正手順で FAILED に直してからリスタートする。その時、
+        // 突き合わせ Step は1回目では動いていない。ここでは JobExecution と突き合わせ Step が既に FAILED なので状態は直さず、
+        // Job の ExecutionContext から件数APIの件数を消すことで、同じ状態（件数 Step は COMPLETED、Job の ExecutionContext に
+        // 件数APIの件数が無い）を作る。突き合わせ Step がリスタートで再実行されることは判定に影響しない
+        // 直す前のコードが Job の ExecutionContext に書いていたキー（件数 Step が取得した件数APIの件数）を消す
+        first.getExecutionContext().remove("apiUserCount");
+        jobRepository.updateExecutionContext(first);
+
+        JobExecution restarted = jobOperator.restart(first);
+
+        // 件数 Step は完了済みなのでリスタートでは実行されないが、突き合わせを飛ばさずに不一致で止まる
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(restarted.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
     }
 
     @Test
