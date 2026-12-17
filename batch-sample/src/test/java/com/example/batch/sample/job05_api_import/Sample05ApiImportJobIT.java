@@ -24,6 +24,7 @@ import org.springframework.batch.core.ExitStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.scope.context.StepSynchronizationManager;
 import org.springframework.batch.infrastructure.item.Chunk;
 import org.springframework.batch.core.step.StepExecution;
@@ -73,6 +74,9 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
 
     @Autowired
     private JobOperator jobOperator;
+
+    @Autowired
+    private JobRepository jobRepository;
 
     /** 取込 Step のライター。最後のチャンクを書く時に停止要求を出すため、実物を呼ぶ spy にする。 */
     @MockitoSpyBean
@@ -293,6 +297,63 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(execution.getExecutionContext().getLong(ApiUserReadCountListener.READ_COUNT_KEY)).isEqualTo(5L);
         assertThat(findStep(execution, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(apiUserMapper.count()).isEqualTo(4);
+    }
+
+    @Test
+    void 取込StepでSkipし完了の記録後にJobのExecutionContextを保存する前に落ちた場合＿リスタートで完走すると警告終了にする()
+            throws Exception {
+        // Issue #138 の回帰観点
+        invalidU003 = true;
+        reportedCount = 5;
+
+        // 1回目：取込 Step が U003 を Skip して COMPLETED、突き合わせ Step も COMPLETED、ジョブは警告で完走する
+        JobExecution first = jobOperator.start(job, uniqueParameters()
+                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
+                .toJobParameters());
+
+        assertThat(first.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(first.getExitStatus().getExitCode())
+                .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
+        StepExecution firstImport = findStep(first, "sample05.01ImportStep");
+        assertThat(firstImport.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(firstImport.getProcessSkipCount()).isEqualTo(1);
+        assertThat(findStep(first, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+
+        simulateCrashAfterImportStepCompleted(first);
+
+        JobExecution restarted = jobOperator.restart(first);
+
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(restarted.getExitStatus().getExitCode())
+                .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
+        // 取込 Step は完了済みなのでリスタートでは実行されず、今回の Skip 件数は0
+        assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
+                .doesNotContain("sample05.01ImportStep");
+        assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+    }
+
+    /**
+     * 取込 Step が COMPLETED を記録した後、Job の ExecutionContext を保存する前に落ち、是正手順で FAILED に直した状態を作る。
+     *
+     * <p>実際の窓では JobExecution は STARTED のまま残り、是正手順（ORDER-001 §5 などの「STARTED を FAILED に直す」）の後に
+     * リスタートする。その時、突き合わせ Step は1回目では動いていない。このテストでは1回目を完走させてから、突き合わせ Step と
+     * JobExecution を FAILED に直し、Job の ExecutionContext から Skip の累計を消すことで、同じ状態（取込 Step は COMPLETED、
+     * Job の ExecutionContext に累計が無い）を作る。突き合わせ Step がリスタートで再実行されることは、警告終了の判定に影響しない。</p>
+     */
+    private void simulateCrashAfterImportStepCompleted(JobExecution first) {
+        StepExecution countCheck = findStep(first, "sample05.02CountCheckStep");
+        countCheck.setStatus(BatchStatus.FAILED);
+        countCheck.setExitStatus(ExitStatus.FAILED);
+        jobRepository.update(countCheck);
+
+        // 終了時刻は1回目の完走時に記録された値が残っている
+        first.setStatus(BatchStatus.FAILED);
+        first.setExitStatus(ExitStatus.FAILED);
+        jobRepository.update(first);
+
+        // 直す前のコードが Job の ExecutionContext に書いていたキー（取込 Step の Skip の累計）を消す
+        first.getExecutionContext().remove("cumulativeBusinessSkipPolicy.skipCount.sample05.01ImportStep");
+        jobRepository.updateExecutionContext(first);
     }
 
     @Test
