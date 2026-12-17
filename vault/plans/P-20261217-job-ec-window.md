@@ -29,7 +29,7 @@ GitHub Issue #138 と #139 を1つの計画で直す。どちらも「後続の 
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | todo | 0 | - | TLA+ の仕様に Step の ExecutionContext から読む直し方を足し、窓の3モデルを違反なしにして直す前の形を別のモデルで残す | |
+| T-01 | doing | 1 | - | TLA+ の仕様に Step の ExecutionContext から読む直し方を足し、窓の3モデルを違反なしにして直す前の形を別のモデルで残す | |
 | T-02 | todo | 0 | T-01 | 方式設計書 §5.3・§6.1 とサンプル05の解説を、Step の ExecutionContext から読む設計に改訂する | |
 | T-03 | todo | 0 | - | Skip した Step の直後に落ちると警告が出ない不具合を再現するテストを足す（直す前は失敗する） | |
 | T-04 | todo | 0 | T-02,T-03 | 警告の判定を JobRepository から読む全実行の Step の Skip 累計で行うよう batch-core を直す | |
