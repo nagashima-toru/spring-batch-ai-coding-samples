@@ -18,7 +18,7 @@ Issue #151「TLA+ ツールの選定基準を docs/tla/README.md に書く」を
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | review | 1 | - | docs/tla/README.md に §7 ツールの選定を書く | |
+| T-01 | done | 1 | - | docs/tla/README.md に §7 ツールの選定を書く | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
