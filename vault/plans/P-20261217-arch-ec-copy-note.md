@@ -1,6 +1,6 @@
 ---
 id: P-20261217-arch-ec-copy-note
-status: approved
+status: done
 ---
 # ゴール
 
