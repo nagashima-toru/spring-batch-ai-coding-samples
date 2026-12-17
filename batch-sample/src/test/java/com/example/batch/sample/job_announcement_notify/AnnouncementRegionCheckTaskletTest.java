@@ -15,6 +15,8 @@ import org.springframework.batch.infrastructure.repeat.RepeatStatus;
 
 class AnnouncementRegionCheckTaskletTest {
 
+    private static final long STEP_EXECUTION_ID = 7L;
+
     private final AnnouncementMapper announcementMapper = mock(AnnouncementMapper.class);
 
     private final AnnouncementRegionCheckTasklet tasklet = new AnnouncementRegionCheckTasklet(announcementMapper);
@@ -22,7 +24,9 @@ class AnnouncementRegionCheckTaskletTest {
     private ChunkContext chunkContext() {
         JobExecution jobExecution = new JobExecution(1L, new JobInstance(1L, "announcementNotifyJob"),
                 new JobParameters());
-        StepExecution stepExecution = new StepExecution(1L, "announcementNotify.02RegionCheckStep", jobExecution);
+        // StepExecution の ID は JobExecution の ID と違う値にして、記録する ID の取り違えを見分けられるようにする
+        StepExecution stepExecution =
+                new StepExecution(STEP_EXECUTION_ID, "announcementNotify.02RegionCheckStep", jobExecution);
         return new ChunkContext(new StepContext(stepExecution));
     }
 
@@ -62,5 +66,21 @@ class AnnouncementRegionCheckTaskletTest {
 
         assertThat(chunkContext.getStepContext().getStepExecution().getJobExecution().getExecutionContext()
                 .containsKey(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT)).isFalse();
+    }
+
+    @Test
+    void 区域エラーを更新した場合＿件数を書いたStepExecutionのIDも記録する() throws Exception {
+        // リスタートの Step2 は前回の実行の写しで始まるため、件数を書いた実行の ID で区別する（Issue #141）
+        when(announcementMapper.markRegionUnresolved()).thenReturn(3);
+        ChunkContext chunkContext = chunkContext();
+
+        tasklet.execute(null, chunkContext);
+
+        StepExecution stepExecution = chunkContext.getStepContext().getStepExecution();
+        assertThat(stepExecution.getExecutionContext().getLong(
+                AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT_STEP_EXECUTION_ID))
+                .isEqualTo(stepExecution.getId())
+                .isEqualTo(STEP_EXECUTION_ID)
+                .isNotEqualTo(stepExecution.getJobExecution().getId());
     }
 }
