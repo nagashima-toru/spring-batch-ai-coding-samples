@@ -8,6 +8,7 @@ import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.listener.JobExecutionListener;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.StepExecution;
+import org.springframework.batch.infrastructure.item.ExecutionContext;
 
 import com.example.batch.core.execution.BatchExitCodes;
 
@@ -28,8 +29,14 @@ import com.example.batch.core.execution.BatchExitCodes;
  * リスタートで再実行されず、リスタートの {@code JobExecution} には Step2 の実行が含まれないため、
  * 本クラスは {@link JobRepository#getJobExecutions} で JobInstance のすべての実行を読み、Step2 の実行ごとの
  * 件数を合計する。最後の実行だけを読まないのは、Step2 のコミット後・完了の記録前にプロセスが落ちると
- * Step2 がリスタートで再実行され、その実行の件数は0になるため（再実行の更新は {@code status='1'} の残りだけが
- * 対象なので、実行ごとの件数は重ならない。詳細設計書 §5、Issue #136）。</p>
+ * Step2 がリスタートで再実行され、その実行の件数は0になるため（詳細設計書 §5、Issue #136）。</p>
+ *
+ * <p><b>件数を書いた実行の区別:</b> リスタートで再実行する Step2 の {@code ExecutionContext} は、前回の実行の
+ * {@code ExecutionContext} の写しで始まる。再実行の Step2 が件数をコミットする前に失敗すると、写しの件数が
+ * その実行の件数として残り、そのまま合計すると前回の件数を二重に数える。そのため、Step2 が件数と一緒に記録する
+ * 「件数を書いた StepExecution の ID」がその Step2 の実行自身の ID と一致するものだけを合計する。ID のキーが無い
+ * 実行（改修前のコードが書いたもの）は、リリースをまたいだリスタートで警告を失わないよう件数をそのまま数える
+ * （詳細設計書 §3・§5、Issue #141）。</p>
  */
 public class RegionErrorWarningJobExecutionListener implements JobExecutionListener {
 
@@ -64,12 +71,26 @@ public class RegionErrorWarningJobExecutionListener implements JobExecutionListe
         int total = 0;
         for (JobExecution execution : jobRepository.getJobExecutions(jobExecution.getJobInstance())) {
             for (StepExecution step : execution.getStepExecutions()) {
-                if (regionCheckStepName.equals(step.getStepName())) {
+                if (regionCheckStepName.equals(step.getStepName()) && writtenBySelf(step)) {
                     total += step.getExecutionContext()
                             .getInt(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT, 0);
                 }
             }
         }
         return total;
+    }
+
+    /**
+     * Step2 の実行の件数が、その実行自身の書いたものかを返す。
+     *
+     * <p>件数を書いた実行の ID のキーが無い（改修前のコードが書いた）時は、自身の書いたものとして扱う。</p>
+     */
+    private static boolean writtenBySelf(StepExecution step) {
+        ExecutionContext context = step.getExecutionContext();
+        String idKey = AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT_STEP_EXECUTION_ID;
+        if (!context.containsKey(idKey)) {
+            return true;
+        }
+        return context.getLong(idKey) == step.getId();
     }
 }

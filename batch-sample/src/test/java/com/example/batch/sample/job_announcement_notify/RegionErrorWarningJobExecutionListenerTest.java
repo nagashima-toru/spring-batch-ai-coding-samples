@@ -153,6 +153,20 @@ class RegionErrorWarningJobExecutionListenerTest {
         assertThat(warnings).containsExactly("区域展開不能のお知らせが発生したため警告終了とします: regionErrorCount=3");
     }
 
+    @Test
+    void Step2の件数に書いた実行のIDが無い場合＿改修前の記録として件数を数える() {
+        // 改修前のコードが書いた Step2 の ExecutionContext には件数だけがあり、書いた実行の ID が無い。
+        // リリースをまたいだリスタートで警告を失わないよう、件数をそのまま数える（詳細設計書 §3）
+        regionChecks(2, null);
+        JobExecution restarted = jobExecution(BatchStatus.COMPLETED, ExitStatus.COMPLETED);
+
+        List<String> warnings = captureWarnings(() -> listener.afterJob(restarted));
+
+        assertThat(restarted.getExitStatus().getExitCode())
+                .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
+        assertThat(warnings).containsExactly("区域展開不能のお知らせが発生したため警告終了とします: regionErrorCount=2");
+    }
+
     /**
      * Step2 の実行を1つ持つ JobExecution を組み立てる。
      *
