@@ -15,3 +15,4 @@
 - 2026-12-17 09:58 T-05 doing→review attempt=1 creator=sonnet
 - 2026-12-17 09:59 T-02 review→done attempt=1 verifier=sonnet
 - 2026-12-17 09:59 T-05 review→done attempt=1 verifier=sonnet
+- 2026-12-17 09:59 T-04 todo→doing attempt=1
