@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.ExitStatus;
 import org.springframework.batch.core.job.JobExecution;
@@ -21,6 +22,11 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import com.example.batch.core.config.BatchCoreAutoConfiguration;
 import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.execution.BatchExitCodes;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 /**
  * {@link LoggingJobExecutionListener} の、リスタートをまたいだ警告終了の判定の単体テスト（Issue #138）。
@@ -85,5 +91,113 @@ class LoggingJobExecutionListenerAcrossRestartTest {
             assertThat(current.getExitStatus().getExitCode())
                     .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
         });
+    }
+
+    @Test
+    void 再実行のStepがコミット前に失敗し前回の累計の写しが残った場合＿累計を二重に数えない() {
+        JobInstance instance = new JobInstance(1L, "testJob");
+        LocalDateTime start = LocalDateTime.now().minusMinutes(30);
+
+        // 1回目：取込 Step は Skip 1件のチャンクをコミットし（累計1）、完了の記録前に落ちた
+        JobExecution first = failedExecution(1L, instance, start);
+        first.addStepExecution(importStepExecution(10L, first, BatchStatus.FAILED, 1L, 0L));
+
+        // 2回目：取込 Step の ExecutionContext は1回目の写し（累計1）で始まり、チャンクをコミットする前に失敗した
+        JobExecution second = failedExecution(2L, instance, start.plusMinutes(5));
+        second.addStepExecution(importStepExecution(20L, second, BatchStatus.FAILED, 1L, 0L));
+
+        // 3回目：取込 Step は今回 Skip せずに完走した（累計は前回の1を引き継いで1のまま）
+        JobExecution current = new JobExecution(3L, instance, new JobParameters());
+        current.setStatus(BatchStatus.COMPLETED);
+        current.setExitStatus(ExitStatus.COMPLETED);
+        current.setStartTime(start.plusMinutes(10));
+        current.setEndTime(start.plusMinutes(11));
+        current.addStepExecution(importStepExecution(30L, current, BatchStatus.COMPLETED, 1L, 0L));
+
+        when(jobRepository.getJobExecutions(instance)).thenReturn(List.of(current, second, first));
+
+        runner.run(context -> {
+            LoggingJobExecutionListener listener = context.getBean(LoggingJobExecutionListener.class);
+
+            List<String> warnings = captureWarnings(() -> listener.afterJob(current));
+
+            assertThat(current.getExitStatus().getExitCode())
+                    .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
+            // 3つの実行の値（1＋1＋1）を足さず、最後の実行の累計1だけを数える
+            assertThat(warnings).containsExactly(
+                    "Skipが発生したため警告終了とします: skipCount=0 cumulativeSkipCount=1");
+        });
+    }
+
+    @Test
+    void 累計を持つStepの実行が無く今回のSkipも0件の場合＿警告終了にしない() {
+        JobInstance instance = new JobInstance(1L, "testJob");
+        LocalDateTime start = LocalDateTime.now().minusMinutes(10);
+
+        // 前回の実行：CumulativeBusinessSkipPolicy を使わない Step（累計のキーを持たない）が失敗した
+        JobExecution previous = failedExecution(1L, instance, start);
+        StepExecution previousStep = new StepExecution(10L, NEXT_STEP, previous);
+        previousStep.setStatus(BatchStatus.FAILED);
+        previousStep.setExitStatus(ExitStatus.FAILED);
+        previousStep.getExecutionContext().putLong("otherKey", 5L);
+        previous.addStepExecution(previousStep);
+
+        // 今回の実行（リスタート）：Skip 0件で完走した
+        JobExecution current = new JobExecution(2L, instance, new JobParameters());
+        current.setStatus(BatchStatus.COMPLETED);
+        current.setExitStatus(ExitStatus.COMPLETED);
+        current.setStartTime(start.plusMinutes(5));
+        current.setEndTime(start.plusMinutes(6));
+        StepExecution currentStep = new StepExecution(11L, NEXT_STEP, current);
+        currentStep.setStatus(BatchStatus.COMPLETED);
+        currentStep.setExitStatus(ExitStatus.COMPLETED);
+        current.addStepExecution(currentStep);
+
+        when(jobRepository.getJobExecutions(instance)).thenReturn(List.of(current, previous));
+
+        runner.run(context -> {
+            LoggingJobExecutionListener listener = context.getBean(LoggingJobExecutionListener.class);
+
+            listener.afterJob(current);
+
+            assertThat(current.getExitStatus().getExitCode()).isEqualTo(ExitStatus.COMPLETED.getExitCode());
+        });
+    }
+
+    private static JobExecution failedExecution(long id, JobInstance instance, LocalDateTime start) {
+        JobExecution execution = new JobExecution(id, instance, new JobParameters());
+        execution.setStatus(BatchStatus.FAILED);
+        execution.setExitStatus(ExitStatus.FAILED);
+        execution.setStartTime(start);
+        execution.setEndTime(start.plusMinutes(1));
+        return execution;
+    }
+
+    /** 取込 Step の実行（Step の ExecutionContext に Skip の累計を持つ）を作る。 */
+    private static StepExecution importStepExecution(long id, JobExecution jobExecution, BatchStatus status,
+            long cumulativeSkipCount, long skipCount) {
+        StepExecution step = new StepExecution(id, IMPORT_STEP, jobExecution);
+        step.setStatus(status);
+        step.setExitStatus(status == BatchStatus.COMPLETED ? ExitStatus.COMPLETED : ExitStatus.FAILED);
+        step.setProcessSkipCount(skipCount);
+        step.getExecutionContext().putLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY, cumulativeSkipCount);
+        return step;
+    }
+
+    /** 対象リスナーのロガーに出た WARN の整形済みメッセージを取り込む。 */
+    private static List<String> captureWarnings(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(LoggingJobExecutionListener.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 }

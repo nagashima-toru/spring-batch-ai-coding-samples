@@ -40,10 +40,15 @@ import com.example.batch.core.listener.LoggingStepExecutionListener;
 @EnableConfigurationProperties(HttpClientProperties.class)
 public class BatchCoreAutoConfiguration {
 
+    /**
+     * 標準ログ出力＋警告終了判定リスナー。Skip の累計を JobRepository から読むため、
+     * {@link #duplicateRunPreventingJobExecutionListener(JobRepository)} と同じく実行時注入とする。
+     */
     @Bean
+    @ConditionalOnClass(JobRepository.class)
     @ConditionalOnMissingBean
-    public LoggingJobExecutionListener loggingJobExecutionListener() {
-        return new LoggingJobExecutionListener();
+    public LoggingJobExecutionListener loggingJobExecutionListener(JobRepository jobRepository) {
+        return new LoggingJobExecutionListener(jobRepository);
     }
 
     @Bean

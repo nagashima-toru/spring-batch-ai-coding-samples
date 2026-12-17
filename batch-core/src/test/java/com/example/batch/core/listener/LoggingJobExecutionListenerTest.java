@@ -17,6 +17,7 @@ import org.springframework.batch.core.ExitStatus;
 import org.springframework.batch.core.job.JobExecution;
 import org.springframework.batch.core.job.JobInstance;
 import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 
@@ -25,11 +26,14 @@ import com.example.batch.core.execution.BatchExitCodes;
 
 class LoggingJobExecutionListenerTest {
 
-    private final LoggingJobExecutionListener listener = new LoggingJobExecutionListener();
+    private final JobRepository jobRepository = mock(JobRepository.class);
+
+    private final LoggingJobExecutionListener listener = new LoggingJobExecutionListener(jobRepository);
+
+    private final JobInstance instance = mock(JobInstance.class);
 
     private JobExecution jobExecution(BatchStatus status, ExitStatus exitStatus, long skipCount) {
         JobExecution execution = mock(JobExecution.class);
-        JobInstance instance = mock(JobInstance.class);
         StepExecution step = mock(StepExecution.class);
         when(instance.getJobName()).thenReturn("testJob");
         when(execution.getJobInstance()).thenReturn(instance);
@@ -40,10 +44,24 @@ class LoggingJobExecutionListenerTest {
         when(execution.getStartTime()).thenReturn(LocalDateTime.now().minusSeconds(1));
         when(execution.getEndTime()).thenReturn(LocalDateTime.now());
         when(step.getSkipCount()).thenReturn(skipCount);
+        when(step.getStepName()).thenReturn("importStep");
+        when(step.getExecutionContext()).thenReturn(new ExecutionContext());
         when(execution.getStepExecutions()).thenReturn(List.of(step));
         when(execution.getAllFailureExceptions()).thenReturn(List.of());
         when(execution.getExecutionContext()).thenReturn(new ExecutionContext());
         return execution;
+    }
+
+    /** JobRepository が返す前回の実行（取込 Step の ExecutionContext に Skip の累計を持つ）を作る。 */
+    private static JobExecution previousExecution(long cumulativeSkipCount) {
+        JobExecution previous = new JobExecution(0L, new JobInstance(1L, "testJob"), new JobParameters());
+        previous.setStatus(BatchStatus.FAILED);
+        previous.setExitStatus(ExitStatus.FAILED);
+        StepExecution importStep = new StepExecution(10L, "importStep", previous);
+        importStep.getExecutionContext().putLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY, cumulativeSkipCount);
+        importStep.getExecutionContext().putLong("otherKey", 5L);
+        previous.addStepExecution(importStep);
+        return previous;
     }
 
     @Test
@@ -70,8 +88,8 @@ class LoggingJobExecutionListenerTest {
     @Test
     void 前回の実行でSkipしリスタートではSkipしなかった完走ジョブは警告ExitStatusへ変更する() {
         JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.COMPLETED, 0);
-        execution.getExecutionContext()
-                .putLong(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX + "importStep", 2L);
+        // 前回の実行の取込 Step が Step の ExecutionContext に累計2件を残している（今回の実行では再実行されない）
+        when(jobRepository.getJobExecutions(instance)).thenReturn(List.of(execution, previousExecution(2L)));
 
         listener.afterJob(execution);
 
@@ -84,9 +102,8 @@ class LoggingJobExecutionListenerTest {
     @Test
     void 累計のSkip件数が0の完走ジョブはExitStatusを変更しない() {
         JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.COMPLETED, 0);
-        execution.getExecutionContext()
-                .putLong(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX + "importStep", 0L);
-        execution.getExecutionContext().putLong("otherKey", 5L);
+        // 前回の実行の取込 Step の累計は0件（累計のキー以外の値は数えない）
+        when(jobRepository.getJobExecutions(instance)).thenReturn(List.of(execution, previousExecution(0L)));
 
         listener.afterJob(execution);
 

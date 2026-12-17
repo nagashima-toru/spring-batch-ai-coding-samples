@@ -87,7 +87,7 @@ class CumulativeBusinessSkipPolicyTest {
     }
 
     @Test
-    void Step終了時に最後に保存した累計をJobのExecutionContextへ書く() {
+    void Stepの終了時＿JobのExecutionContextに累計を書かない() {
         stepContext.putLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY, 2L);
         StepExecution step = stepExecution(3);
         start(step);
@@ -95,12 +95,13 @@ class CumulativeBusinessSkipPolicyTest {
 
         assertThat(policy.afterStep(step)).isNull();
 
-        assertThat(jobContext.getLong(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX + "importStep"))
-                .isEqualTo(5L);
+        // 累計は Step の ExecutionContext にだけ残り、Job の ExecutionContext には何も書かない（方式設計 §5.3・§6.1）
+        assertThat(stepContext.getLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY)).isEqualTo(5L);
+        assertThat(jobContext.isEmpty()).isTrue();
     }
 
     @Test
-    void コミット前に失敗したStepは前回までの累計をJobのExecutionContextへ書く() {
+    void コミット前に失敗したStepはStepのExecutionContextに前回までの累計を残す() {
         // 今回の実行はチャンクをコミットしていない（ロールバックしたチャンクの Skip 4件は数えない）
         stepContext.putLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY, 2L);
         StepExecution step = stepExecution(4);
@@ -108,8 +109,8 @@ class CumulativeBusinessSkipPolicyTest {
 
         policy.afterStep(step);
 
-        assertThat(jobContext.getLong(CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX + "importStep"))
-                .isEqualTo(2L);
+        assertThat(stepContext.getLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY)).isEqualTo(2L);
+        assertThat(jobContext.isEmpty()).isTrue();
     }
 
     @Test
