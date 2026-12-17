@@ -89,8 +89,6 @@ class SkipLimitAcrossRestartIT extends AbstractJobIT {
         assertThat(count("customer")).isEqualTo(2);
         assertThat(step(failed, "sample01.01ImportStep").getExecutionContext()
                 .getLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY)).isEqualTo(1L);
-        assertThat(failed.getExecutionContext().getLong(
-                CumulativeBusinessSkipPolicy.JOB_SKIP_COUNT_KEY_PREFIX + "sample01.01ImportStep")).isEqualTo(1L);
 
         // 2回目: リスタート。Reader は b の次（y）から再開するが、前回の1件を引き継ぐため y で上限超過になる
         JobExecution restarted = jobOperator.restart(failed);

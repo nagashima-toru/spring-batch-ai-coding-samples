@@ -1,7 +1,6 @@
 package com.example.batch.core.exception;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.batch.core.ExitStatus;
 import org.springframework.batch.core.listener.StepExecutionListener;
 import org.springframework.batch.core.step.StepExecution;
 import org.springframework.batch.core.step.skip.SkipLimitExceededException;
@@ -24,9 +23,11 @@ import org.springframework.batch.infrastructure.item.ItemStream;
  *       トランザクションで保存されるため、ロールバックしたチャンクの Skip は数えない</li>
  *   <li>リスタート時は Spring Batch が前回の Step の {@link ExecutionContext} を引き継ぐ。その値を前回までの
  *       累計として読み、今回の件数に足して上限と比べる</li>
- *   <li>Step の終了時に累計を Job の {@link ExecutionContext}（キー {@link #JOB_SKIP_COUNT_KEY_PREFIX}＋Step 名）にも
- *       書く。{@code LoggingJobExecutionListener} がこれを見て、前回の実行で Skip しリスタートでは Skip しなかった
- *       場合も警告終了にする（方式設計 §5.3）</li>
+ *   <li>累計は Step の {@link ExecutionContext} にだけ保存し、Job の {@link ExecutionContext} には書かない。
+ *       {@code LoggingJobExecutionListener} が {@code JobRepository} から同じ JobInstance の全実行の Step の
+ *       {@link ExecutionContext} の累計を読み、前回の実行で Skip しリスタートでは Skip しなかった場合も警告終了にする
+ *       （方式設計 §5.3・§6.1。Job の {@link ExecutionContext} は Step の終了後に別に保存されるため、その間に落ちると
+ *       失われる。Issue #138）</li>
  * </ul>
  *
  * <p><b>使い方:</b> {@code skipPolicy} に加えて {@code stream} と {@code listener} にも登録する。
@@ -62,9 +63,6 @@ public class CumulativeBusinessSkipPolicy extends BusinessSkipPolicy
     /** Step の ExecutionContext に保存する、コミット済みのチャンクで Skip した件数の累計のキー。 */
     public static final String SKIP_COUNT_KEY = "cumulativeBusinessSkipPolicy.skipCount";
 
-    /** Job の ExecutionContext に Step ごとの累計を書くキーの接頭辞（後ろに Step 名が付く）。 */
-    public static final String JOB_SKIP_COUNT_KEY_PREFIX = "cumulativeBusinessSkipPolicy.skipCount.";
-
     private @Nullable StepExecution stepExecution;
 
     private long previousSkipCount;
@@ -96,15 +94,6 @@ public class CumulativeBusinessSkipPolicy extends BusinessSkipPolicy
     public void update(ExecutionContext executionContext) {
         // チャンクのコミット直前に呼ばれ、Reader の読取位置と同じトランザクションで保存される
         executionContext.putLong(SKIP_COUNT_KEY, previousSkipCount + requireStepExecution().getSkipCount());
-    }
-
-    @Override
-    public @Nullable ExitStatus afterStep(StepExecution stepExecution) {
-        // 失敗した実行では、ロールバックしたチャンクの Skip を除くため、最後にコミットした累計（update で書いた値）を使う
-        long cumulative = stepExecution.getExecutionContext().getLong(SKIP_COUNT_KEY, previousSkipCount);
-        stepExecution.getJobExecution().getExecutionContext()
-                .putLong(JOB_SKIP_COUNT_KEY_PREFIX + stepExecution.getStepName(), cumulative);
-        return null;
     }
 
     @Override
