@@ -1,0 +1,44 @@
+{
+  "task": "P-20261217-region-count-dup/T-05",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-17 09:10",
+  "criteria": [
+    {
+      "text": "T-03 のテストを含む2つのテストクラスが通る：`JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 ./mvnw clean test -pl batch-sample -am -Dtest=RegionErrorWarningJobExecutionListenerTest,AnnouncementRegionCheckTaskletTest -Dsurefire.failIfNoSpecifiedTests=false 2>&1 | grep -c 'INFO. BUILD SUCCESS'` が `1`",
+      "ok": true,
+      "note": "成果物は worktree .claude/worktrees/agent-p1217r-t05（HEAD 2fb04c7。メインの 1af80f7 は vault の状態変更だけで、コードの差分は 2fb04c7 にある）で検証。実行コマンド: 上記の mvnw clean test（Java 25、worktree で実行） / 出力: exit=0、grep -c 'INFO. BUILD SUCCESS' = 1、Tests run: 12, Failures: 0, Errors: 0"
+    },
+    {
+      "text": "足したテストと既存のテストがすべて動いて通った（上の実行の後に確かめる）：`grep -c 'Tests run: 8, Failures: 0, Errors: 0, Skipped: 0' batch-sample/target/surefire-reports/com.example.batch.sample.job_announcement_notify.RegionErrorWarningJobExecutionListenerTest.txt` が `1`、`grep -c 'Tests run: 4, Failures: 0, Errors: 0, Skipped: 0' batch-sample/target/surefire-reports/com.example.batch.sample.job_announcement_notify.AnnouncementRegionCheckTaskletTest.txt` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 上記2つの grep -c（worktree の surefire-reports） / 出力: 1、1（RegionErrorWarningJobExecutionListenerTest 8件・AnnouncementRegionCheckTaskletTest 4件、失敗0）。T-03 で足した二重計上のテストもこの8件に含まれ、直した後は通っている"
+    },
+    {
+      "text": "T-03 のテストを残し、決定済みのテストを足している：`grep -c 'void Step2の再実行がコミット前に失敗し前回の件数の写しが残った場合＿区域エラーの件数を二重に数えない()' batch-sample/src/test/java/com/example/batch/sample/job_announcement_notify/RegionErrorWarningJobExecutionListenerTest.java`・`grep -c 'void Step2の件数に書いた実行のIDが無い場合＿改修前の記録として件数を数える()' batch-sample/src/test/java/com/example/batch/sample/job_announcement_notify/RegionErrorWarningJobExecutionListenerTest.java`・`grep -c 'void 区域エラーを更新した場合＿件数を書いたStepExecutionのIDも記録する()' batch-sample/src/test/java/com/example/batch/sample/job_announcement_notify/AnnouncementRegionCheckTaskletTest.java` がどれも `1`",
+      "ok": true,
+      "note": "実行コマンド: 上記3つの grep -c（worktree） / 出力: 1、1、1。補足: `git diff 658e7b0 2fb04c7 -- .../RegionErrorWarningJobExecutionListenerTest.java` の削除行は0（T-03 のテストは変えず、追加のみ）"
+    },
+    {
+      "text": "記録するキーが設計書どおり：`grep -c 'STEP_EXECUTION_ID = .regionErrorCountStepExecutionId.' batch-sample/src/main/java/com/example/batch/sample/job_announcement_notify/AnnouncementRegionCheckTasklet.java` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 上記 grep -c（worktree） / 出力: 1（`STEP_CONTEXT_KEY_REGION_ERROR_COUNT_STEP_EXECUTION_ID = \"regionErrorCountStepExecutionId\"`）。差分で putLong(…, stepExecution.getId()) が Step の ExecutionContext に書かれていることも確認"
+    },
+    {
+      "text": "全体のビルド（全モジュールの Checkstyle・SpotBugs・NullAway・単体テスト）が通る：`JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 ./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false 2>&1 | grep -c 'INFO. BUILD SUCCESS'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 上記 mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false（Java 25、worktree） / 出力: exit=0、grep -c 'INFO. BUILD SUCCESS' = 1、batch-core Tests run: 185・batch-sample Tests run: 181、いずれも Failures 0。testCompile で *IT.java もコンパイル成功。結合テストの実行は決定済みどおり PR の CI で確かめる"
+    },
+    {
+      "text": "誤った説明がリポジトリに残っていない：`grep -rl '件数は重ならない' docs batch-sample/src` の出力が空、`grep -rl '最後の Step2 の実行から' batch-sample/src` の出力が空",
+      "ok": true,
+      "note": "実行コマンド: 上記2つの grep -rl（worktree） / 出力: どちらも空"
+    },
+    {
+      "text": "本体の2つのファイルを直している：`git diff --merge-base work/p-20261217-region-count-dup --name-only -- batch-sample/src/main` の出力に `AnnouncementRegionCheckTasklet.java` と `RegionErrorWarningJobExecutionListener.java` の両方のパスがある",
+      "ok": true,
+      "note": "実行コマンド: 上記 git diff（worktree で実行） / 出力: batch-sample/src/main/java/.../job_announcement_notify/AnnouncementRegionCheckTasklet.java と .../RegionErrorWarningJobExecutionListener.java の2行"
+    }
+  ],
+  "reasons": []
+}
