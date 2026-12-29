@@ -499,6 +499,30 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
     }
 
     @Test
+    void 件数の突き合わせで異常終了した場合＿リスタートしても取込Stepを再実行せず再び異常終了する() throws Exception {
+        reportedCount = 6; // ユーザーAPIは5件しか返さない（取りこぼし）
+
+        // 1回目：取込 Step は COMPLETED、突き合わせ Step が件数の不一致で FAILED になる
+        JobExecution failed = jobOperator.start(job, uniqueParameters()
+                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
+                .toJobParameters());
+
+        assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(findStep(failed, "sample05.01ImportStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(findStep(failed, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(failed.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
+
+        JobExecution restarted = jobOperator.restart(failed);
+
+        // 件数取得と取込の Step は完了済みなのでリスタートでは実行されず、突き合わせ Step だけが動いて同じ不一致で止まる
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
+                .doesNotContain("sample05.00UserCountStep", "sample05.01ImportStep");
+        assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(restarted.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
+    }
+
+    @Test
     void APIが5xxを返し続ける場合_BatchHttpClientのリトライ後にRetryableSystemExceptionで異常終了する()
             throws Exception {
         serverError = true;
