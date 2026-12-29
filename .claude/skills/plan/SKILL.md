@@ -36,8 +36,6 @@ argument-hint: [ゴール | unblock <計画ID> <id> [--fresh] [回答]]
 ## B. blocked を解除する（引数が `unblock <計画ID> <id> [--fresh] [回答]` のコマンドの時）
 `--fresh` は `<id>` の直後にだけ書ける。回答の中の `--fresh` の文字列は回答の一部として扱う。`--fresh` が無い既定は worktree の引き継ぎ：unblock では worktree に触れず、再着手の時に `/run` が `scripts/transition.py` の `--resume-worktree` で log のその id の最後の記録行の worktree を引き継ぐ（残っていなければ `/run` が新しい worktree で作り直す）。`--fresh` の時は、unblock の中で前回の worktree を破棄するので、再着手は新しい worktree で始まる。
 
-unblock では verdict（`vault/verdicts/<計画ID>/<id>.json`）に触れない（消すことも書き換えることもしない）。再着手の todo→doing で `scripts/transition.py` が前回の verdict を削除するので、`--fresh` の有無に関係なく、前回の PASS で done にはできない。
-
 1. 解除の指示が `/plan unblock <計画ID> <id> [--fresh] [回答]` のコマンドで来たことを確認する。人が自然文で解除を伝えた場合（引数が `unblock <計画ID> <id>` の形でない場合）は解除せず、「`/plan unblock <計画ID> <id> [--fresh] [回答]` を打ってください」と案内して**止まる**
 2. `vault/plans/<計画ID>.md` のタスク表で、`<id>` の行の status が `blocked` であることを確認する。`blocked` でなければ解除せず状況を伝えて止まる
 3. 回答が成果物の追加（宣言されていないファイルを変えてよい）や受け入れ基準の変更を含む時は、タスク票の「成果物」「受け入れ基準」を Edit で直さず、次のコマンドで直す（タスク票と log をコミットするので、手順4の「決定済み」への追記より前に行う）：
@@ -48,7 +46,7 @@ unblock では verdict（`vault/verdicts/<計画ID>/<id>.json`）に触れない
    `grep -l -F -e '<文字列>' vault/tasks/<計画ID>/`
    見つかった票のうち、計画票のタスク表で todo の票だけに、同じ回答を「決定済み」に追記する。成果物の追加・基準の差し替えが要るものは、手順3と同じく amend_task.py で直す（基準の番号はその票で数え直す）。追記した票は手順9の git add に名前を指定して含める。todo 以外の票には追記しない（done の票はフックが書き込みを拒否する。doing・review・blocked の票はそれぞれの流れで扱う）
 6. `--fresh` の時だけ、status を todo に戻す前に、`vault/log/<計画ID>.md` のその id の最後の記録行のパスとブランチ名を取り、そのパスが `git worktree list` にあれば `bash scripts/discard_worktree.sh <パス> <ブランチ名>` で破棄する（記録行が無い・パスが無い時は何もしない）。`--fresh` が無い時は何もしない
-7. 計画票の `<id>` の行の status を `todo`、attempt を `0`、question を空にする
+7. 計画票の `<id>` の行の status を `todo`、attempt を `0`、question を空にする。verdict には触れない（古い verdict は再着手の todo→doing で `scripts/transition.py` が消す。unblock で attempt が 0 に戻ると、再着手の attempt=1 が前回の verdict と再び一致して古い PASS が有効に見えるため。Issue #227）。
 8. `TZ=Asia/Tokyo date '+%Y-%m-%d %H:%M'` で日時を取り、`vault/log/` が無ければ先に `mkdir -p vault/log` で作り、`vault/log/<計画ID>.md` に次の1行を追記する：`- <日時> <id> blocked→todo 人の指示: /plan unblock <計画ID> <id>`。`--fresh` の時は末尾を `/plan unblock <計画ID> <id> --fresh` にする
 9. `git add vault/plans/<計画ID>.md vault/tasks/<計画ID>/<id>.md vault/log/<計画ID>.md` でファイルを名前で指定して stage し、`git commit`（メッセージ例：`<計画ID>: <id> の blocked を解除する`）する。回答が無く、タスク票を変えなかった時は、タスク票を add に含めない。work ブランチ上で行う。`git add .` や `git add -A` は使わない
 10. 解除したことを報告し、worktree を引き継ぐか作り直すか（`--fresh` の有無）も伝え、「`/run` で再開できます」と伝える

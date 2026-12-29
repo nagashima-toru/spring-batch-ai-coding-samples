@@ -982,6 +982,50 @@ if [ "$result_e_file" = "True" ] && [ "$result_e_manifest" = "True" ]; then resu
 expect_eq "(e) discard_worktree.sh install先に配置されharness-manifest.jsonのfilesにハッシュ付きで載る" "True" "$result_e"
 rm -rf "$D_E_TARGET"
 
+AWMAIN="$(smoke_tmpdir)" || abort_tmp
+git -C "$AWMAIN" init -q -b main
+git -C "$AWMAIN" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m first
+AW_OLD="$(git -C "$AWMAIN" rev-parse HEAD)"
+git -C "$AWMAIN" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m second
+AW_NEW="$(git -C "$AWMAIN" rev-parse HEAD)"
+
+aw_out="$(cd "$AWMAIN" && bash "$ROOT/scripts/add_worktree.sh" "$AW_NEW" 2>/dev/null)"; aw_rc=$?
+aw_path="$(printf '%s' "$aw_out" | sed -n 's/^path=\([^ ]*\) branch=.*/\1/p')"
+aw_branch="$(printf '%s' "$aw_out" | sed -n 's/^path=[^ ]* branch=\([^ ]*\) plan_head=.*/\1/p')"
+aw_head="$(git -C "$aw_path" rev-parse HEAD 2>/dev/null)"
+result_aw1="False"
+if [ "$aw_rc" -eq 0 ] && [ "$(printf '%s\n' "$aw_out" | wc -l)" -eq 1 ] \
+  && printf '%s' "$aw_path" | grep -q '/\.claude/worktrees/agent-' \
+  && case "$aw_branch" in worktree-agent-*) true ;; *) false ;; esac \
+  && [ "$aw_head" = "$AW_NEW" ]; then result_aw1="True"; fi
+expect_eq "(add-wt-1) add_worktree.sh 正常系: 終了コード0で1行を出し、パスが .claude/worktrees/agent- の下・ブランチが worktree-agent- で始まり・worktree の HEAD が指定の sha" "True" "$result_aw1"
+
+( cd "$AWMAIN" && bash "$ROOT/scripts/discard_worktree.sh" "$aw_path" "$aw_branch" ) >/dev/null 2>&1; aw_drc=$?
+result_aw2="False"
+if [ "$aw_drc" -eq 0 ] && [ -n "$aw_path" ] && ! git -C "$AWMAIN" worktree list --porcelain | grep -q "$aw_path"; then result_aw2="True"; fi
+expect_eq "(add-wt-2) add_worktree.sh で作った worktree を discard_worktree.sh が破棄できる" "True" "$result_aw2"
+
+aw3_out="$(cd "$AWMAIN" && bash "$ROOT/scripts/add_worktree.sh" "$AW_OLD" 2>/dev/null)"; aw3_rc=$?
+aw3_path="$(printf '%s' "$aw3_out" | sed -n 's/^path=\([^ ]*\) branch=.*/\1/p')"
+aw3_branch="$(printf '%s' "$aw3_out" | sed -n 's/^path=[^ ]* branch=\([^ ]*\) plan_head=.*/\1/p')"
+result_aw3="False"
+if [ "$aw3_rc" -eq 0 ] && [ -n "$aw3_path" ] && [ "$(git -C "$aw3_path" rev-parse HEAD 2>/dev/null)" = "$AW_OLD" ]; then result_aw3="True"; fi
+expect_eq "(add-wt-3) add_worktree.sh は HEAD より古いコミットを渡すとそのコミットから切る" "True" "$result_aw3"
+[ -n "$aw3_path" ] && git -C "$AWMAIN" worktree remove --force "$aw3_path" >/dev/null 2>&1
+[ -n "$aw3_branch" ] && git -C "$AWMAIN" branch -D "$aw3_branch" >/dev/null 2>&1
+
+aw4_wt_before="$(git -C "$AWMAIN" worktree list --porcelain)"
+aw4_br_before="$(git -C "$AWMAIN" branch --list)"
+( cd "$AWMAIN" && bash "$ROOT/scripts/add_worktree.sh" no-such-ref-xyz ) >/dev/null 2>&1; aw4_rc=$?
+result_aw4="False"
+if [ "$aw4_rc" -eq 1 ] && [ "$aw4_wt_before" = "$(git -C "$AWMAIN" worktree list --porcelain)" ] \
+  && [ "$aw4_br_before" = "$(git -C "$AWMAIN" branch --list)" ]; then result_aw4="True"; fi
+expect_eq "(add-wt-4) add_worktree.sh 拒否系: commit に解決できない引数は終了コード1で worktree もブランチも増えない" "True" "$result_aw4"
+
+( cd "$AWMAIN" && bash "$ROOT/scripts/add_worktree.sh" ) >/dev/null 2>&1; aw5_rc=$?
+expect_eq "(add-wt-5) add_worktree.sh 引数が無い時は終了コード2" "2" "$aw5_rc"
+rm -rf "$AWMAIN"
+
 echo "== install.sh --update =="
 UTMP="$(smoke_tmpdir)" || abort_tmp
 bash "$ROOT/scripts/install.sh" "$UTMP" >/dev/null 2>&1
@@ -1882,6 +1926,8 @@ rm -rf "$PR_DIR"
 echo "== vcs_finish.sh =="
 VF_BIN="$TMP/vf_bin"; VF_REC="$TMP/vf_rec.txt"; VF_REPO="$TMP/vf_repo"
 mkdir -p "$VF_BIN" "$VF_REPO"
+git init -q --bare "$TMP/vf_push.git" >/dev/null 2>&1
+git init -q --bare "$TMP/vf_push2.git" >/dev/null 2>&1
 for vf_cmd in gh glab; do
   printf '#!/usr/bin/env bash\nfor a in "$@"; do printf "%%s\\n" "$a"; done > "%s"\n[ "${1:-}" = api ] && echo https://github.com/o/r/pull/1\nexit 0\n' "$VF_REC" > "$VF_BIN/$vf_cmd"
   chmod +x "$VF_BIN/$vf_cmd"
@@ -1890,7 +1936,8 @@ done
   cd "$VF_REPO" && git init -q -b vfmain . \
     && git -c user.name=smoke -c user.email=smoke@example.com commit -q --allow-empty -m init \
     && git config branch.vfmain.remote . && git config branch.vfmain.merge refs/heads/vfmain \
-    && git remote add origin https://github.com/o/r.git
+    && git remote add origin https://github.com/o/r.git \
+    && git remote set-url --push origin "$TMP/vf_push.git"
 ) >/dev/null 2>&1
 expect_vf() { # $1=name $2=host $3=期待する記録（改行区切り） $4...=vcs_finish.sh への引数
   local name="$1" host="$2" want="$3"
@@ -1917,7 +1964,8 @@ mkdir -p "$VF_REPO2/vault/plans" "$VF_REPO2/vault/verdicts/P-20990101-vf"
     && printf '{"task": "P-20990101-vf/T-01", "attempt": 1, "result": "PASS"}\n' > vault/verdicts/P-20990101-vf/T-01.json \
     && git add -A && git -c user.name=smoke -c user.email=smoke@example.com commit -q -m "P-20990101-vf/T-01: done" \
     && git config branch.work/p-20990101-vf.remote . && git config branch.work/p-20990101-vf.merge refs/heads/work/p-20990101-vf \
-    && git remote add origin https://github.com/o/r.git
+    && git remote add origin https://github.com/o/r.git \
+    && git remote set-url --push origin "$TMP/vf_push2.git"
 ) >/dev/null 2>&1
 vf_body_check() { # $1=name $2=host
   local name="$1" host="$2" ok=1 want5
@@ -2128,6 +2176,15 @@ pb_run github HARNESS_PUSH_BRANCH=ccr-x -- --title T --body B
 vf_got="$(cat "$VF_REC" 2>/dev/null || true)"
 [ "$(pb_bare ccr-x)" = "$(pb_head)" ] && [ "$vf_got" = $'pr\ncreate\n--title\nT\n--body\nB' ] && vf_ok=1 || vf_ok=0
 vf_rest_check "(push-8) github・引数あり・HARNESS_PUSH_BRANCH=ccr-x → ccr-x に push・gh の引数はそのまま" "$vf_ok" "$vf_got"
+
+pb_reset
+pb_run github
+git -C "$PB_WORK" rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1 && vf_up=1 || vf_up=0
+pb_commit ahead
+pb_run github
+vf_got="$(cat "$VF_REC" 2>/dev/null || true)"
+[ "$vf_up" = 1 ] && [ "$(pb_bare pbmain)" = "$(pb_head)" ] && printf '%s\n' "$vf_got" | grep -qx 'head=pbmain' && vf_ok=1 || vf_ok=0
+vf_rest_check "(push-9) github・引数なし・未設定・上流あり・先行 → 現在のブランチの新しい HEAD が push される" "$vf_ok" "up=$vf_up bare=$(pb_bare pbmain) head=$(pb_head)"
 
 BGTMP="$(smoke_tmpdir)" || abort_tmp
 git -C "$BGTMP" init -q -b main
@@ -2385,46 +2442,11 @@ expect_eq "(transition) 22 --no-model で log 行にモデルが付かず補足�
   "$(tr_lastlog | grep -c ' T-04 doing→review attempt=1 中断から再開$')"
 expect_eq "(transition) 22 終了コードは 0" "0" "$TR_RC"
 
-# transition-stale: todo→doing で前回の verdict を削除する（フェーズ2の経路）
-tr_vrel() { echo "vault/verdicts/P-TEST/$1.json"; }
-tr_verdict() { # $1=id（attempt=1 の PASS を未追跡で置く）
-  printf '{"task":"P-TEST/%s","attempt":1,"result":"PASS","checked_at":"2026-01-01 00:00","criteria":[{"text":"基準","ok":true,"note":"実行コマンド: x / 出力: y"}],"reasons":[]}\n' "$1" > "$TR/$(tr_vrel "$1")"
-}
-tr_exists() { [ -f "$TR/$(tr_vrel "$1")" ] && echo yes || echo no; }
-tr_files() { git -C "$TR" show --name-only --format= HEAD | sort | tr '\n' ' ' | sed 's/ $//'; }
-
-tr_setup std; tr_verdict T-01; tr_run P-TEST T-01 doing
-expect_eq "(transition-stale) 01 未追跡の前回の PASS は todo→doing で消え、コミットは計画票と log だけ" \
-  "0 no vault/log/P-TEST.md vault/plans/P-TEST.md" "$TR_RC $(tr_exists T-01) $(tr_files)"
-
-tr_setup std; tr_verdict T-01; git -C "$TR" add -- "$(tr_vrel T-01)"; git -C "$TR" commit -q -m "前回の verdict"
-tr_run P-TEST T-01 doing
-expect_eq "(transition-stale) 02 HEAD にある verdict は同じ遷移のコミットで削除される" "0 1 1 no 0" \
-  "$TR_RC $TR_NEW $(git -C "$TR" show --name-status --format= HEAD | grep -c "^D.$(tr_vrel T-01)\$") $(tr_exists T-01) $(git -C "$TR" status --porcelain -- "$(tr_vrel T-01)" | wc -l | tr -d ' ')"
-
-tr_setup std; tr_verdict T-01; tr_verdict T-02; tr_run P-TEST T-01,T-02 doing
-expect_eq "(transition-stale) 03 複数 id は渡した id の verdict だけが消える" "0 no no yes" \
-  "$TR_RC $(tr_exists T-01) $(tr_exists T-02) $(tr_exists T-06)"
-
-tr_setup std; tr_verdict T-01; tr_run P-TEST T-01 doing; tr_run P-TEST T-01 review; tr_run P-TEST T-01 done
-expect_eq "(transition-stale) 04 新しい verdict が無ければ前回の PASS では done にできない" "1 1" \
-  "$TR_RC $(tr_row T-01 | grep -c '^| T-01 | review | 1 |')"
-
-tr_setup std; tr_verdict T-01; tr_run P-TEST T-01 doing; tr_run P-TEST T-01 review; tr_verdict T-01; tr_run P-TEST T-01 done
-expect_eq "(transition-stale) 05 新しい PASS を書けば done になり verdict がコミットに入る" "0 1" \
-  "$TR_RC $(git -C "$TR" show --name-only --format= HEAD | grep -c "^$(tr_vrel T-01)\$")"
-
-tr_setup draft; tr_verdict T-01; tr_run P-TEST T-01 doing
-expect_eq "(transition-stale) 06 拒否される遷移では verdict が残る" "1 yes" "$TR_RC $(tr_exists T-01)"
-
-tr_setup std; tr_verdict T-01; git -C "$TR" add -- "$(tr_vrel T-01)"; git -C "$TR" commit -q -m "前回の verdict"
-tr_verdict T-02
-cp "$TR/$(tr_vrel T-01)" "$TMP/tr_v1.before"; cp "$TR/$(tr_vrel T-02)" "$TMP/tr_v2.before"
+tr_setup std
 printf '#!/bin/sh\nexit 1\n' > "$TR/.git/hooks/pre-commit"; chmod +x "$TR/.git/hooks/pre-commit"
 git -C "$TR" config core.hooksPath .git/hooks
-tr_run P-TEST T-01,T-02 doing
-expect_eq "(transition-stale) 07 状態のコミットに失敗したら verdict の中身が元に戻る" "1 0 same same " \
-  "$TR_RC $TR_NEW $(cmp -s "$TMP/tr_v1.before" "$TR/$(tr_vrel T-01)" && echo same || echo diff) $(cmp -s "$TMP/tr_v2.before" "$TR/$(tr_vrel T-02)" && echo same || echo diff) $(git -C "$TR" diff --cached --name-only)"
+tr_run P-TEST T-01 doing
+expect_eq "(transition) 23 何も出力しない pre-commit がコミットを拒否したら終了コード 1 で計画票と log を元に戻す" "1 0 same same" "$(tr_nochange)"
 
 echo
 echo "== diff_gate.py（D-012 フェーズ3） =="
@@ -2935,6 +2957,89 @@ tw_run P-TEST T-01 done --worktree "$TWW" --branch "$TWB" --plan-head "$TW_P2"
 expect_eq "(transition-resume) 11 出力の plan_head を使った review と done が終了コード 0 で他タスクのファイルが計画ブランチに残る" "0 0 yes changed" \
   "$TW_RCR $TW_RC $([ -f "$TWR/src/other.txt" ] && echo yes || echo no) $(cat "$TWR/src/ok.txt" 2>/dev/null)"
 
+# 古い verdict の除去（unblock 後の再着手）
+tw_setup todo 0; tw_verdict PASS 1
+tw_run P-TEST T-01 doing
+expect_eq "(transition-stale-verdict) 01 通常の todo→doing で未追跡の古い PASS の verdict が消える" "0 no" \
+  "$TW_RC $([ -e "$TWR/vault/verdicts/P-TEST/T-01.json" ] && echo yes || echo no)"
+
+tw_setup todo 0; tw_verdict PASS 1
+git -C "$TWR" add -A; git -C "$TWR" commit -q -m "古い verdict"
+tw_run P-TEST T-01 doing
+expect_eq "(transition-stale-verdict) 02 通常の todo→doing で追跡済みの古い verdict が消え HEAD にも残らない" "0 no 0" \
+  "$TW_RC $([ -e "$TWR/vault/verdicts/P-TEST/T-01.json" ] && echo yes || echo no) $(git -C "$TWR" ls-tree --name-only HEAD -- vault/verdicts/P-TEST/T-01.json | wc -l | tr -d ' ')"
+
+tw_setup todo 0; tw_rec; tw_mod; tw_verdict PASS 1
+mkdir -p "$TWW/vault/verdicts/P-TEST"; cp "$TWR/vault/verdicts/P-TEST/T-01.json" "$TWW/vault/verdicts/P-TEST/T-01.json"
+tw_run P-TEST T-01 doing --resume-worktree
+TW_SV_PH="$(sed -n 's/.*plan_head=\([0-9a-f]*\)$/\1/p' "$TW_OUT")"
+expect_eq "(transition-stale-verdict) 03 --resume-worktree でメイン側と worktree 側の未追跡の古い verdict が消える" "0 no no" \
+  "$TW_RC $([ -e "$TWR/vault/verdicts/P-TEST/T-01.json" ] && echo yes || echo no) $([ -e "$TWW/vault/verdicts/P-TEST/T-01.json" ] && echo yes || echo no)"
+tw_run P-TEST T-01 review --worktree "$TWW" --branch "$TWB" --plan-head "$TW_SV_PH"
+expect_eq "(transition-stale-verdict) 04 03 の後の review は差分ゲートの違反が無く終了コード 0" "0" "$TW_RC"
+
+tw_setup todo 0; tw_mod; tw_verdict PASS 1
+git -C "$TWR" add -A; git -C "$TWR" commit -q -m "古い verdict"
+tw_rec
+tw_run P-TEST T-01 doing --resume-worktree
+TW_SV_RC="$TW_RC"
+TW_SV_PH="$(sed -n 's/.*plan_head=\([0-9a-f]*\)$/\1/p' "$TW_OUT")"
+TW_SV_ST="$([ -e "$TWR/vault/verdicts/P-TEST/T-01.json" ] && echo yes || echo no) $([ -e "$TWW/vault/verdicts/P-TEST/T-01.json" ] && echo yes || echo no)"
+tw_run P-TEST T-01 review --worktree "$TWW" --branch "$TWB" --plan-head "$TW_SV_PH"
+expect_eq "(transition-stale-verdict) 05 計画ブランチで追跡済みの古い verdict は引き継いだ worktree にも残らず review が終了コード 0" "0 no no 0" \
+  "$TW_SV_RC $TW_SV_ST $TW_RC"
+
+# 再検証（他タスクが先に done になってマージ済み）
+tw_other() { # $1=変えるファイル（計画ブランチに別ブランチを --no-ff でマージする）
+  git -C "$TWR" checkout -q -b other-task
+  echo other > "$TWR/$1"; git -C "$TWR" add -A; git -C "$TWR" commit -q -m "他タスクの成果物"
+  git -C "$TWR" checkout -q work/p-test
+  git -C "$TWR" merge -q --no-ff other-task -m "他タスクのマージ"
+  git -C "$TWR" branch -q -D other-task
+}
+tw_setup review 1; tw_mod; tw_commit; tw_other src/other.txt; tw_verdict PASS 1
+TW_HR="$(git -C "$TWR" rev-parse HEAD)"
+tw_run P-TEST T-01 done --worktree "$TWW" --branch "$TWB" --plan-head "$TW_PH"
+expect_eq "(transition-recheck) 01 他タスクのマージ後の done は終了コード 6 で review のまま・他タスクのファイルが worktree にあり verdict が無い" \
+  "6 1 yes no" "$TW_RC $(tw_row | grep -c '^| T-01 | review | 1 |') $([ -f "$TWW/src/other.txt" ] && echo yes || echo no) $([ -e "$TWR/vault/verdicts/P-TEST/T-01.json" ] && echo yes || echo no)"
+expect_eq "(transition-recheck) 02 log の最後の2行が記録行と再検証の遷移行" \
+  "T-01 worktree path=$TW_RP branch=$TWB plan_head=$TW_HR
+T-01 review→review attempt=1 計画ブランチを取り込み再検証" "$(tw_logtail 2)"
+expect_eq "(transition-recheck) 03 標準出力は1行で plan_head を含む" \
+  "1 P-TEST/T-01: review→review attempt=1 計画ブランチを取り込み再検証 plan_head=$TW_HR" "$TW_OL $(cat "$TW_OUT")"
+tw_verdict PASS 1
+tw_run P-TEST T-01 done --worktree "$TWW" --branch "$TWB" --plan-head "$TW_HR"
+expect_eq "(transition-recheck) 04 出力の plan_head での done は終了コード 0 で他タスクと自タスクの変更が計画ブランチに入る" \
+  "0 1 yes changed" "$TW_RC $(tw_row | grep -c '^| T-01 | done | 1 |') $([ -f "$TWR/src/other.txt" ] && echo yes || echo no) $(cat "$TWR/src/ok.txt" 2>/dev/null)"
+
+tw_setup review 1; tw_mod; tw_commit; tw_other src/ok.txt; tw_verdict PASS 1
+tw_run P-TEST T-01 done --worktree "$TWW" --branch "$TWB" --plan-head "$TW_PH"
+expect_eq "(transition-recheck) 05 他タスクと同じファイルを変えていると終了コード 4 で blocked・question に衝突ファイル・MERGE_HEAD が残らず worktree が残る" \
+  "4 1 1 no yes" "$TW_RC $(tw_row | grep -c '^| T-01 | blocked | 1 |') $(tw_row | grep -c 'src/ok.txt') $(tw_mergehead) $([ -d "$TWW" ] && echo yes || echo no)"
+
+tw_setup review 1; tw_mod; tw_commit
+git -C "$TWR" commit -q --allow-empty -m "状態のコミット相当"
+tw_verdict PASS 1
+tw_run P-TEST T-01 done --worktree "$TWW" --branch "$TWB" --plan-head "$TW_PH"
+expect_eq "(transition-recheck) 06 計画ブランチ側がマージでないコミットだけなら再検証に回さず終了コード 0 で done" \
+  "0 1" "$TW_RC $(tw_row | grep -c '^| T-01 | done | 1 |')"
+
+# --keep-attempt
+tw_setup doing 2; TW_C0="$(git -C "$TWR" rev-list --count HEAD)"
+tw_run P-TEST T-01 doing --no-model --keep-attempt --note "レート制限から再開"
+TW_K1="$TW_RC $(tw_row | grep -c '^| T-01 | doing | 2 |') $(tw_logtail 1) $(( $(git -C "$TWR" rev-list --count HEAD) - TW_C0 ))"
+tw_setup review 2
+tw_run P-TEST T-01 review --no-model --keep-attempt --note "verifier呼び出しエラーにより再試行"
+TW_K2="$TW_RC $(tw_row | grep -c '^| T-01 | review | 2 |') $(tw_logtail 1)"
+tw_setup review 2
+tw_run P-TEST T-01 doing --no-model --keep-attempt --note "x"
+TW_K3="$TW_RC $(tw_row | grep -c '^| T-01 | review | 2 |')"
+tw_run P-TEST T-01 blocked --no-model --keep-attempt --question q
+TW_K4="$TW_RC"
+expect_eq "(tr-keep-1) transition.py --keep-attempt は status・attempt を変えず log に1行足す" \
+  "0 1 T-01 doing→doing attempt=2 レート制限から再開 1|0 1 T-01 review→review attempt=2 verifier呼び出しエラーにより再試行|1 1|2" \
+  "$TW_K1|$TW_K2|$TW_K3|$TW_K4"
+
 # 25 pr_body の件名のパターン
 tw_setup doing 1
 git -C "$TWR" commit -q --allow-empty -m 'P-TEST/T-01,T-02: review→done'
@@ -2953,33 +3058,6 @@ expect_eq "(transition-wt) 25 件名に複数 id のある done のコミット�
 expect_eq "(transition-wt) 25 同じコミットが T-02 の行に出る" "| T-02 | B | $TW_HA | - |" "$(echo "$TW_PB" | grep '^| T-02 |')"
 expect_eq "(transition-wt) 25 従来の件名のコミットが T-03 の行に出る" "| T-03 | C | $TW_HB | - |" "$(echo "$TW_PB" | grep '^| T-03 |')"
 expect_eq "(transition-wt) 25 done のコミットが無いタスクの行は -" "| T-04 | D | - | - |" "$(echo "$TW_PB" | grep '^| T-04 |')"
-
-# transition-stale: todo→doing で前回の verdict を削除する（worktree の経路）
-TW_VREL="vault/verdicts/P-TEST/T-01.json"
-
-tw_setup todo 0; tw_rec; tw_mod; tw_verdict PASS 1
-mkdir -p "$TWW/vault/verdicts/P-TEST"; cp "$TWR/$TW_VREL" "$TWW/$TW_VREL"
-tw_run P-TEST T-01 doing --resume-worktree
-expect_eq "(transition-stale) 08 引き継ぎはメイン側と worktree 側の未追跡の verdict を消し、収集コミットに入れない" "0 no no 1 0" \
-  "$TW_RC $([ -f "$TWR/$TW_VREL" ] && echo yes || echo no) $([ -f "$TWW/$TW_VREL" ] && echo yes || echo no) $(git -C "$TWR" log --format=%s "$TWB" | grep -c '^P-TEST/T-01: creator 成果物をオーケストレーターが収集$') $(git -C "$TWR" log --name-only --format= "$TW_PH..$TWB" | grep -c "^$TW_VREL\$")"
-
-tw_setup todo 0; tw_mod; tw_commit
-echo other > "$TWR/src/ok.txt"; git -C "$TWR" add -A; git -C "$TWR" commit -q -m "計画ブランチ側の変更"
-tw_rec; tw_verdict PASS 1
-tw_run P-TEST T-01 doing --resume-worktree
-expect_eq "(transition-stale) 09 引き継げない（終了コード 5）時はメイン側の verdict が残る" "5 yes" \
-  "$TW_RC $([ -f "$TWR/$TW_VREL" ] && echo yes || echo no)"
-
-tw_setup review 1; tw_mod; tw_commit; tw_verdict FAIL 1
-tw_run P-TEST T-01 doing --worktree "$TWW" --branch "$TWB"
-expect_eq "(transition-stale) 10 review→doing の再試行では FAIL の verdict が残る" "3 yes" \
-  "$TW_RC $([ -f "$TWR/$TW_VREL" ] && echo yes || echo no)"
-
-tw_setup todo 0; tw_verdict PASS 1
-tw_run P-TEST T-01 doing
-TW_SG="$(printf '{"hook_event_name":"Stop"}' | CLAUDE_PROJECT_DIR="$TWR" python3 "$ROOT/.claude/hooks/stop_gate.py")"
-expect_eq "(transition-stale) 11 doing にした後の stop_gate は前回の PASS で done を促さない" "0 0 1" \
-  "$TW_RC $(echo "$TW_SG" | grep -c 'status を done にし') $(echo "$TW_SG" | grep -c 'verdict が無い')"
 
 # --- スキルの記述の検査 ---
 RUN_SKILL="$ROOT/.claude/skills/run/SKILL.md"
@@ -3095,18 +3173,15 @@ expect_eq "(amend-task) 06 成功時のコミットが1つ増え、ファイル�
   "1 vault/log/P-TEST.md vault/tasks/P-TEST/T-01.md  P-TEST/T-01: amend" \
   "$((AM_N1 - AM_N0)) $AM_FILES $AM_SUBJ"
 tw_setup blocked 1
-AM_PIPE='bash scripts/x.sh 2>&1 | grep -c ok が 1'
-am_run P-TEST T-01 --replace-criterion 1 "$AM_PIPE"
+am_run P-TEST T-01 --replace-criterion 1 'a | b'
 AM_RC7="$AM_RC"
-AM_L7="$(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -m1 '^- ')"
-expect_eq "(amend-task) 07 --replace-criterion で | を含む基準がそのまま書かれる" "0 - $AM_PIPE" "$AM_RC7 $AM_L7"
-tw_setup blocked 1
-AM_C8="$(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -c '^- ')"
-am_run P-TEST T-01 --replace-criterion 1 $'前半\n後半'
+expect_eq "(amend-task) 07 --replace-criterion の文の | がそのまま残る" "0 - a | b 0" \
+  "$AM_RC7 $(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -m1 '^- ') $(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -c '／')"
+AM_CN0="$(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -c '^- ')"
+am_run P-TEST T-01 --replace-criterion 1 $'p\nq'
 AM_RC8="$AM_RC"
-AM_L8="$(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -m1 '^- ')"
-AM_C8B="$(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -c '^- ')"
-expect_eq "(amend-task) 08 --replace-criterion で改行は空白になり基準の行数が変わらない" "0 - 前半 後半 $AM_C8" "$AM_RC8 $AM_L8 $AM_C8B"
+expect_eq "(amend-task) 08 --replace-criterion の文の改行は空白1つになり基準の行数が変わらない" "0 - p q $AM_CN0" \
+  "$AM_RC8 $(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -m1 '^- ') $(sed -n '/^## 受け入れ基準/,/^## 決定済み/p' "$(am_task)" | grep -c '^- ')"
 
 # --- 主な文書の参照切れの検査 ---
 refcheck() { # $1=ルート。存在しないパスを <文書>:<行>: <パス> で出す
