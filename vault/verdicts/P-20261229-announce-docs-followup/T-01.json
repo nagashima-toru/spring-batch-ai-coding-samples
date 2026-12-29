@@ -1,0 +1,48 @@
+{
+  "task": "P-20261229-announce-docs-followup/T-01",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 18:27",
+  "criteria": [
+    {
+      "text": "設計書 §5 の「Step2 のコミット結果が不明な場合」に、完了していない Step の実行とジョブの実行を FAILED に直し、同一パラメータでリスタートする是正手順がある。`sed -n '/^## 5/,/^## 6/p' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md | grep -c '是正手順は、完了していない Step の実行'` が `1`",
+      "ok": true,
+      "note": "対象 worktree で 実行: `sed -n '/^## 5/,/^## 6/p' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md | grep -c '是正手順は、完了していない Step の実行'` / 出力: 1。docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md §5 の Issue #143 の箇条末尾に、完了していない Step の実行とジョブの実行の status・exit_code を FAILED、end_time を現在時刻に直して同一パラメータでリスタートする記述がある（IT の markAsFailed の更新内容と一致）。基準が緩い（1行目）：確認コマンドは §5 の定型句を数えるだけで、是正内容（FAILED への更新と同一パラメータのリスタート）の有無は保証しない。今回は本文を読み内容があることを確認した"
+    },
+    {
+      "text": "設計書 §6 に、コミット結果が不明な場合（実際はロールバック・実際はコミット済みの両方）のテスト観点の行がある。`sed -n '/^## 6/,/^## 7/p' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md | grep -c 'Step2 のコミット結果が不明な場合（Issue #143）'` が `1`",
+      "ok": true,
+      "note": "対象 worktree で 実行: `sed -n '/^## 6/,/^## 7/p' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md | grep -c 'Step2 のコミット結果が不明な場合（Issue #143）'` / 出力: 1。該当行に「実際はロールバックしていた場合と実際はコミット済みだった場合のどちらも」と観点がある。基準が緩い（2行目）：確認コマンドは §6 の見出し句を数えるだけで、ロールバック・コミット済みの両方の観点があることは保証しない。今回は本文を読み両方あることを確認した"
+    },
+    {
+      "text": "設計書 §7 の変更履歴に Issue #159 の行がある。`grep -c '2026-12-29 . - . Issue #159: ' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md` が `1`",
+      "ok": true,
+      "note": "対象 worktree で 実行: `grep -c '2026-12-29 . - . Issue #159: ' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md` / 出力: 1（§7 の表の最終行）"
+    },
+    {
+      "text": "仕様の「実装:」の注記に、ID のキーが無い改修前の実行の扱いがある。`grep -c 'ID のキーが無い改修前の実行は件数をそのまま数える' docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla` が `1`",
+      "ok": true,
+      "note": "対象 worktree で 実行: `grep -c 'ID のキーが無い改修前の実行は件数をそのまま数える' docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla` / 出力: 1（46行目、行頭 `\\*`。RegionErrorWarningJobExecutionListener#writtenBySelf のキー無しは true と一致）。基準が緩い（4行目）：確認コマンドは定型句を数えるだけで、その句がコメント行の「実装:」の注記内にあることは保証しない。今回は該当行を読み確認した"
+    },
+    {
+      "text": "仕様の変更は行頭が `\\*` のコメント行だけである。`git diff --merge-base work/p-20261229-announce-docs-followup -- docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla | grep -cE '^[+-][^\\\\+-]'` が `0`",
+      "ok": true,
+      "note": "対象 worktree で 実行: `git diff --merge-base work/p-20261229-announce-docs-followup -- docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla | grep -cE '^[+-][^\\\\+-]'` / 出力: 0。差分は45〜46行目の `\\*` コメント行のみ"
+    },
+    {
+      "text": "`docs/tla/README.md` §5 の #138・#139 の行の対応列が PR #149 だけになっている。`grep -cE '^. #138・#139 .* . PR #149 .$' docs/tla/README.md` が `1` で、`grep -c 'Issue #138・#139 の PR' docs/tla/README.md` が `0`",
+      "ok": true,
+      "note": "対象 worktree で 実行: `grep -cE '^. #138・#139 .* . PR #149 .$' docs/tla/README.md` / 出力: 1、`grep -c 'Issue #138・#139 の PR' docs/tla/README.md` / 出力: 0。差分は当該1行の対応列のみ"
+    },
+    {
+      "text": "`bash scripts/tla-check.sh 2>&1 | tail -1` が「TLA+ モデル検査: 38 件中 38 件が期待どおり」になる（直し方を誤らせた変種 MC_region_dup で LoggedCountExact の違反が出ることを含む）。環境の都合で実行できない時は、その理由が「進捗」に書かれている",
+      "ok": true,
+      "note": "対象 worktree で 実行: `bash scripts/tla-check.sh` / 終了コード0、末尾「TLA+ モデル検査: 38 件中 38 件が期待どおり」、`OK docs/projects/announcement-notification/tla/MC_region_dup.cfg: Invariant:LoggedCountExact`"
+    }
+  ],
+  "reasons": [
+    "基準が緩い（1行目）：確認コマンドは §5 の定型句を数えるだけで、是正内容（FAILED への更新と同一パラメータのリスタート）の有無は保証しない。今回は本文を読み内容があることを確認した",
+    "基準が緩い（2行目）：確認コマンドは §6 の見出し句を数えるだけで、ロールバック・コミット済みの両方の観点があることは保証しない。今回は本文を読み両方あることを確認した",
+    "基準が緩い（4行目）：確認コマンドは定型句を数えるだけで、その句がコメント行の「実装:」の注記内にあることは保証しない。今回は該当行を読み確認した"
+  ]
+}
