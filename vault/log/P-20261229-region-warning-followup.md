@@ -1,1 +1,3 @@
 - 2026-12-29 17:02 - draft→approved /plan による自動承認
+- 2026-12-29 17:02 T-01 todo→doing attempt=1
+- 2026-12-29 17:02 T-02 todo→doing attempt=1
