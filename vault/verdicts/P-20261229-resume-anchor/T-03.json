@@ -1,0 +1,32 @@
+{
+  "task": "P-20261229-resume-anchor/T-03",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 18:44",
+  "criteria": [
+    {
+      "text": "`/code-review` で計画の差分に致命的な指摘が残っていない（`vault/rules/verifier/code-review.md` に従って判定する）",
+      "ok": true,
+      "note": "`/code-review` を実行（対象 worktree、範囲 `git diff --merge-base main`、計画一式4種を除く、HEAD 655a347、ルール vault/rules/verifier/code-review.md）。区分ごとの件数: Must 0件・Ask 0件・Should 0件、既存の問題 2件。空文字キーの指摘は場所として readOne() の戻り値の行（今回第3引数を足した行）を挙げているが、欠陥の判定式 `key != null` / `key == null ? NULL_KEY : key` は main から変わらず、`git diff` で read()・update() も無変更で挙動が同じため、既存コードの指摘と判断した（空文字の経路は実行して再現していない）。 対象外（既存コード）: ResumeKeyCheckingItemReader は業務キーが空文字 \"\" の行を業務キー扱い（判定が key != null だけ）にするため、その行自体がアンカーになり、前の行が消えても行を読まないまま正常終了しうる。判定式は read() と readOne() にあり main から同じ。keyOf の契約か部品側で空文字・空白をキー無しとして扱うかは別 Issue で検討。 対象外（既存コード）: ResumeKeyCheckingItemReader のクラス Javadoc の「取りこぼさない」の説明と「注意」に、キー無し行が絡む残る限界2つが書かれていない（限界自体は「決定済み」で既知・範囲外）"
+    },
+    {
+      "text": "結合テストを含む全体のビルドが成功する：`./mvnw clean verify 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: worktree で `./mvnw clean verify`（出力をファイルに保存して同じ grep -c） / 出力: 終了コード0、grep は 1、テスト 199・186・74件で失敗0、BUILD SUCCESS。追加で `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false` も終了コード0・BUILD SUCCESS"
+    },
+    {
+      "text": "batch-core のカバレッジ80%を含むビルドが成功する：`./mvnw clean verify -DskipITs -pl batch-core 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: worktree で `./mvnw clean verify -DskipITs -pl batch-core`（出力をファイルに保存して同じ grep -c） / 出力: 終了コード0、grep は 1、テスト199件で失敗0、All coverage checks have been met、BUILD SUCCESS"
+    },
+    {
+      "text": "TLA+ の全モデルが期待どおり：`bash scripts/tla-check.sh 2>&1 | grep -c '^TLA+ モデル検査: 40 件中 40 件が期待どおり'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: worktree で `bash scripts/tla-check.sh`（出力をファイルに保存して同じ grep -c） / 出力: 終了コード0、grep は 1、「TLA+ モデル検査: 40 件中 40 件が期待どおり」"
+    }
+  ],
+  "reasons": [
+    "対象外（既存コード）: ResumeKeyCheckingItemReader は業務キーが空文字 \"\" の行を業務キー扱い（判定が key != null だけ）にするため、その行自体がアンカーになり、前の行が消えても行を読まないまま正常終了しうる。判定式は read() と readOne() にあり main から同じ。keyOf の契約か部品側で空文字・空白をキー無しとして扱うかは別 Issue で検討",
+    "対象外（既存コード）: ResumeKeyCheckingItemReader のクラス Javadoc の「取りこぼさない」の説明と「注意」に、キー無し行が絡む残る限界2つが書かれていない（限界自体は「決定済み」で既知・範囲外）"
+  ]
+}
