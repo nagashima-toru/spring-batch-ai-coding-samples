@@ -152,6 +152,9 @@
 - **成功後の再処理**: 本ジョブは業務パラメータを持たず「未処理お知らせの有無」で処理対象が決まるため、成功済み `scheduledTime` の再実行はできない（架空の再実行禁止は正しい挙動）。次回の定期実行（15分後）が新たな `scheduledTime` で自動的に未処理分を処理する
 - **リスタートしない場合の自己回復**: Step1 が `処理中` の残骸（前回異常終了分）も対象に含めるため、リスタートせず次回の定期ポーリング実行に委ねても取りこぼしは発生しない（基本設計書 §5 運用設計）
 - **Step2 完了後にリスタートが発生した場合の警告判定**: Tasklet Step（Step1・Step2・Step4）は一度 `COMPLETED` すると Spring Batch の既定挙動でリスタート時に再実行されない。そのため Step2 が成功して `regionErrorCount` を記録した後、Step3 または Step4 が失敗してリスタートが発生すると、そのリスタート実行の `JobExecution` には Step2 の `StepExecution` は含まれない。`RegionErrorWarningJobExecutionListener` は `JobRepository` から同じ JobInstance の全実行の Step2 を読み、`regionErrorCount` を合計するため、Step2 が再実行されなくても正しく警告判定できる。最後の Step2 だけを読まないのは、Step2 がコミット後・完了の記録前に落ちるとリスタートで再実行され、その実行の件数は0になるため。ただし、リスタートで再実行する Step2 の新しい実行の `ExecutionContext` は前回の実行の `ExecutionContext` の写しで始まり、Step2 を動かす前に保存される（Spring Batch 6.1 の `SimpleStepHandler`）。再実行の Step2 が件数をコミットする前に失敗する（または落ちる）と写しの件数がその実行の件数として残り、全実行の件数をそのまま合計すると前回の実行の件数の写しを二重に数える（Issue #141。警告の判定は正しいが、ログの件数が実際より多くなる）。そのため、件数を書いた実行の ID で区別し、件数を書いた実行の ID が自分の ID と一致する Step2 の実行だけを合計する（ID は件数と同じトランザクションで記録する。§2 Step2）。当初は Job レベル `ExecutionContext` に保持していたが、Job レベルは Step2 の終了後に Step2 のコミットとは別に保存されるため、その間にプロセスが落ちると件数が失われ、Step2 は完了済みのためリスタートでも取り戻せなかった（Issue #136。architecture.md §6.1）
+- **Step2 のコミット結果が不明な場合（Issue #143）**: コミットが例外で終わり結果が分からない場合も、是正してリスタートした後のログの件数は実際の件数と等しい（二重に数えない）。
+  Spring Batch はコミットに失敗すると、メモリ上の `ExecutionContext` と version をコミット前（チャンクの処理前）の値に戻す。実際はロールバックしていた時は、件数も ID も保存されず、リスタートの Step2 が改めて数える。
+  実際はコミット済みだった時は、コミットした件数と ID が残り（戻した値での上書きは version が合わず楽観ロックで止まる）、リスタートの Step2 は残りだけを数える。結合テスト（`AnnouncementNotifyRegionCheckCommitFailureIT`）で確かめた
 - **検証（TLA+）**: 本ジョブは区域エラーの件数を Step2 から Job の終了処理へ持ち越し、Step3 は続きから再開するため、
   architecture.md §6.4 の対象
   - 警告: `docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla`。区域エラーがあれば終了コードが
@@ -198,3 +201,4 @@
 | 2026-12-16 | - | Issue #135: Step3 の Reader を `ResumeKeyCheckingItemReader` で包み、再開位置の通知対象を照合する（§2・§5・§6）。Issue #136: `regionErrorCount` を Job レベルではなく Step2 の `ExecutionContext` に記録し、`RegionErrorWarningJobExecutionListener` は `JobRepository` から全実行の Step2 の件数を合計する（§2・§3・§5・§6）。基本設計書 1.5 版への追従 |
 | 2026-12-16 | - | TLA+ の仕様を設計に組み込む（architecture.md §6.4）: §5 に検証（TLA+）を追記（仕様の置き場所・確かめた性質・結果）。警告の仕様の修正案を実装どおり（実行ごとに上書き、全実行の合計で読む）にし、区域エラーが無い時に警告にならないこと（NoFalseWarn、MC_region_none）も確かめた |
 | 2026-12-17 | - | Issue #141: 区域エラーの件数を二重に数えない。Step2 は件数と一緒に件数を書いた実行の ID（`regionErrorCountStepExecutionId`）を記録し、`RegionErrorWarningJobExecutionListener` は ID が一致する実行の件数だけを合計する（キーが無い改修前の実行は件数をそのまま数える）。警告の判定とログの文言は変えない（§2・§3・§5・§6）。§5 の検証（TLA+）に LoggedCountExact と MC_region_dup の結果を追記 |
+| 2026-12-29 | - | Issue #143: Step2 のコミット結果が不明でも区域エラーの件数を二重に数えないことと、その理由を追記（§5）。処理は変えない |
