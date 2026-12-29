@@ -2,7 +2,9 @@ package com.example.batch.sample.job05_api_import;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -35,6 +37,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.DynamicPropertySource;
 
 import com.example.batch.core.exception.BusinessException;
+import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.exception.RetryableSystemException;
 import com.example.batch.core.execution.BatchExitCodes;
 import com.example.batch.core.item.CountingItemStreamReader;
@@ -80,7 +83,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
     @Autowired
     private JobOperator jobOperator;
 
-    @Autowired
+    /** Step の完了直後に落ちる窓を作るため、Job の ExecutionContext の保存だけを例外にできる spy にする。 */
+    @MockitoSpyBean
     private JobRepository jobRepository;
 
     /** 取込 Step のライター。最後のチャンクを書く時に停止要求を出すため、実物を呼ぶ spy にする。 */
@@ -309,28 +313,36 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
     }
 
     @Test
+    void 取込StepでSkipした場合＿JobのExecutionContextにSkipの累計のキーを書かない() throws Exception {
+        invalidU003 = true;
+
+        JobExecution execution = jobOperator.start(job, uniqueParameters()
+                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
+                .toJobParameters());
+
+        assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(findStep(execution, "sample05.01ImportStep").getProcessSkipCount()).isEqualTo(1);
+        // Skip の累計は Step の ExecutionContext にだけ保存する（architecture.md §6.1）。DB に保存された内容で確かめる
+        JobExecution saved = jobRepository.getJobExecution(execution.getId());
+        assertThat(saved.getExecutionContext().toMap().keySet())
+                .noneMatch(key -> key.startsWith(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY));
+    }
+
+    @Test
     void 取込StepでSkipし完了の記録後にJobのExecutionContextを保存する前に落ちた場合＿リスタートで完走すると警告終了にする()
             throws Exception {
         // Issue #138 の回帰観点
         invalidU003 = true;
         reportedCount = 5;
 
-        // 1回目：取込 Step が U003 を Skip して COMPLETED、突き合わせ Step も COMPLETED、ジョブは警告で完走する
-        JobExecution first = jobOperator.start(job, uniqueParameters()
-                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
-                .toJobParameters());
+        // 1回目：取込 Step が U003 を Skip して COMPLETED になった直後に落ちる。突き合わせ Step は動いていない
+        JobExecution crashed = startAndCrashAfterStepCompleted("sample05.01ImportStep");
 
-        assertThat(first.getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        assertThat(first.getExitStatus().getExitCode())
-                .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
-        StepExecution firstImport = findStep(first, "sample05.01ImportStep");
-        assertThat(firstImport.getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        assertThat(firstImport.getProcessSkipCount()).isEqualTo(1);
-        assertThat(findStep(first, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(crashed.getStepExecutions()).extracting(StepExecution::getStepName)
+                .containsExactlyInAnyOrder("sample05.00UserCountStep", "sample05.01ImportStep");
+        assertThat(findStep(crashed, "sample05.01ImportStep").getProcessSkipCount()).isEqualTo(1);
 
-        simulateCrashAfterImportStepCompleted(first);
-
-        JobExecution restarted = jobOperator.restart(first);
+        JobExecution restarted = jobOperator.restart(crashed);
 
         assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(restarted.getExitStatus().getExitCode())
@@ -341,62 +353,19 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
     }
 
-    /**
-     * 取込 Step が COMPLETED を記録した後、Job の ExecutionContext を保存する前に落ち、是正手順で FAILED に直した状態を作る。
-     *
-     * <p>実際の窓では JobExecution は STARTED のまま残り、是正手順（ORDER-001 §5 などの「STARTED を FAILED に直す」）の後に
-     * リスタートする。その時、突き合わせ Step は1回目では動いていない。このテストでは1回目を完走させてから、突き合わせ Step と
-     * JobExecution を FAILED に直し、Job の ExecutionContext から Skip の累計を消すことで、同じ状態（取込 Step は COMPLETED、
-     * Job の ExecutionContext に累計が無い）を作る。突き合わせ Step がリスタートで再実行されることは、警告終了の判定に影響しない。</p>
-     */
-    private void simulateCrashAfterImportStepCompleted(JobExecution first) {
-        markCountCheckStepAndJobFailed(first);
-
-        // 直す前のコードが Job の ExecutionContext に書いていたキー（取込 Step の Skip の累計）を消す
-        first.getExecutionContext().remove("cumulativeBusinessSkipPolicy.skipCount.sample05.01ImportStep");
-        jobRepository.updateExecutionContext(first);
-    }
-
-    /**
-     * 完走した1回目の実行の突き合わせ Step と JobExecution を、是正手順で直した後と同じ FAILED（ExitStatus も FAILED）にして保存する。
-     * 終了時刻は1回目の完走時に記録された値が残っている。
-     */
-    private void markCountCheckStepAndJobFailed(JobExecution first) {
-        StepExecution countCheck = findStep(first, "sample05.02CountCheckStep");
-        countCheck.setStatus(BatchStatus.FAILED);
-        countCheck.setExitStatus(ExitStatus.FAILED);
-        jobRepository.update(countCheck);
-
-        first.setStatus(BatchStatus.FAILED);
-        first.setExitStatus(ExitStatus.FAILED);
-        jobRepository.update(first);
-    }
-
     @Test
     void 取込Stepの完了の記録後にJobのExecutionContextを保存する前に落ちた場合＿リスタートの突き合わせが取込Stepの取得件数で通る()
             throws Exception {
         // Issue #139 の受け入れ条件1
         reportedCount = 5;
 
-        // 1回目：件数 Step・取込 Step・突き合わせ Step がすべて COMPLETED になり、ジョブは正常に完走する
-        JobExecution first = jobOperator.start(job, uniqueParameters()
-                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
-                .toJobParameters());
+        // 1回目：取込 Step が5件を取り込んで COMPLETED になった直後に落ちる。突き合わせ Step は動いていない
+        JobExecution crashed = startAndCrashAfterStepCompleted("sample05.01ImportStep");
 
-        assertThat(first.getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        assertThat(first.getExitStatus().getExitCode()).isEqualTo(ExitStatus.COMPLETED.getExitCode());
-        assertThat(findStep(first, "sample05.01ImportStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(crashed.getStepExecutions()).extracting(StepExecution::getStepName)
+                .containsExactlyInAnyOrder("sample05.00UserCountStep", "sample05.01ImportStep");
 
-        // 実際の窓では JobExecution は STARTED のまま残り、是正手順で FAILED に直してからリスタートする。その時、
-        // 突き合わせ Step は1回目では動いていない。ここでは1回目を完走させてから突き合わせ Step と JobExecution を
-        // FAILED に直し、Job の ExecutionContext から取得件数を消すことで、同じ状態（件数 Step・取込 Step は COMPLETED、
-        // Job の ExecutionContext に取得件数が無い）を作る。突き合わせ Step がリスタートで再実行されることは判定に影響しない
-        markCountCheckStepAndJobFailed(first);
-        // 直す前のコードが Job の ExecutionContext に書いていたキー（取込 Step の取得件数）を消す
-        first.getExecutionContext().remove("apiUserReadCount");
-        jobRepository.updateExecutionContext(first);
-
-        JobExecution restarted = jobOperator.restart(first);
+        JobExecution restarted = jobOperator.restart(crashed);
 
         assertThat(restarted.getStatus()).isEqualTo(BatchStatus.COMPLETED);
         assertThat(restarted.getExitStatus().getExitCode()).isEqualTo(ExitStatus.COMPLETED.getExitCode());
@@ -412,28 +381,47 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         // Issue #139 の受け入れ条件2
         reportedCount = 6; // ユーザーAPIは5件しか返さない（取りこぼし）
 
-        // 1回目：取得件数5件と件数APIの6件が合わず、突き合わせ Step が FAILED、ジョブも FAILED で終わる
+        // 1回目：件数 Step が COMPLETED になった直後に落ちる。取込 Step・突き合わせ Step は動いていない
+        JobExecution crashed = startAndCrashAfterStepCompleted("sample05.00UserCountStep");
+
+        assertThat(crashed.getStepExecutions()).extracting(StepExecution::getStepName)
+                .containsExactly("sample05.00UserCountStep");
+
+        JobExecution restarted = jobOperator.restart(crashed);
+
+        // 件数 Step は完了済みなのでリスタートでは実行されないが、突き合わせを飛ばさずに不一致で止まる
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
+                .doesNotContain("sample05.00UserCountStep");
+        assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(restarted.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
+    }
+
+    /**
+     * ジョブを起動し、指定した Step が COMPLETED を記録した後、Job の ExecutionContext を保存する前に落とす。
+     *
+     * <p>Spring Batch が Step の実行の直後に行う {@code JobRepository#updateExecutionContext(JobExecution)} を例外にする。
+     * 実際の窓では JobExecution は STARTED のまま残り、是正手順で FAILED に直してからリスタートする。ここでは例外を受けた
+     * Spring Batch が FAILED で保存するので、リスタート前の状態は同じになる。</p>
+     *
+     * <p>リスタートの JobExecution には完了済みの Step が入らないため、この例外は1回目にだけ起きる。</p>
+     *
+     * @param stepName 完了直後に落とす Step の名前
+     * @return DB から読み直した、落ちた後の JobExecution（メモリ上の ExecutionContext に残った値を使わないため）
+     */
+    private JobExecution startAndCrashAfterStepCompleted(String stepName) throws Exception {
+        doThrow(new IllegalStateException("Job の ExecutionContext を保存する前に落ちた"))
+                .when(jobRepository).updateExecutionContext(argThat((JobExecution e) -> e.getStepExecutions().stream()
+                        .anyMatch(s -> stepName.equals(s.getStepName()) && s.getStatus() == BatchStatus.COMPLETED)));
+
         JobExecution first = jobOperator.start(job, uniqueParameters()
                 .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
                 .toJobParameters());
 
-        assertThat(first.getStatus()).isEqualTo(BatchStatus.FAILED);
-        assertThat(findStep(first, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
-
-        // 実際の窓では JobExecution は STARTED のまま残り、是正手順で FAILED に直してからリスタートする。その時、
-        // 突き合わせ Step は1回目では動いていない。ここでは JobExecution と突き合わせ Step が既に FAILED なので状態は直さず、
-        // Job の ExecutionContext から件数APIの件数を消すことで、同じ状態（件数 Step は COMPLETED、Job の ExecutionContext に
-        // 件数APIの件数が無い）を作る。突き合わせ Step がリスタートで再実行されることは判定に影響しない
-        // 直す前のコードが Job の ExecutionContext に書いていたキー（件数 Step が取得した件数APIの件数）を消す
-        first.getExecutionContext().remove("apiUserCount");
-        jobRepository.updateExecutionContext(first);
-
-        JobExecution restarted = jobOperator.restart(first);
-
-        // 件数 Step は完了済みなのでリスタートでは実行されないが、突き合わせを飛ばさずに不一致で止まる
-        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.FAILED);
-        assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
-        assertThat(restarted.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
+        JobExecution crashed = jobRepository.getJobExecution(first.getId());
+        assertThat(crashed.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(findStep(crashed, stepName).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        return crashed;
     }
 
     @Test
@@ -508,6 +496,30 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(execution.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
         // 取り込んだ分は UPSERT 済み（原因を取り除いて再実行すればよい）
         assertThat(apiUserMapper.count()).isEqualTo(5);
+    }
+
+    @Test
+    void 件数の突き合わせで異常終了した場合＿リスタートしても取込Stepを再実行せず再び異常終了する() throws Exception {
+        reportedCount = 6; // ユーザーAPIは5件しか返さない（取りこぼし）
+
+        // 1回目：取込 Step は COMPLETED、突き合わせ Step が件数の不一致で FAILED になる
+        JobExecution failed = jobOperator.start(job, uniqueParameters()
+                .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
+                .toJobParameters());
+
+        assertThat(failed.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(findStep(failed, "sample05.01ImportStep").getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(findStep(failed, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(failed.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
+
+        JobExecution restarted = jobOperator.restart(failed);
+
+        // 件数取得と取込の Step は完了済みなのでリスタートでは実行されず、突き合わせ Step だけが動いて同じ不一致で止まる
+        assertThat(restarted.getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(restarted.getStepExecutions()).extracting(StepExecution::getStepName)
+                .doesNotContain("sample05.00UserCountStep", "sample05.01ImportStep");
+        assertThat(findStep(restarted, "sample05.02CountCheckStep").getStatus()).isEqualTo(BatchStatus.FAILED);
+        assertThat(restarted.getAllFailureExceptions()).anyMatch(e -> e instanceof BusinessException);
     }
 
     @Test

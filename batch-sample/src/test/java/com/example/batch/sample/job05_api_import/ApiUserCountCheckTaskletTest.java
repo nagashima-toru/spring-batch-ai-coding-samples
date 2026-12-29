@@ -200,7 +200,7 @@ class ApiUserCountCheckTaskletTest {
     }
 
     @Test
-    void 取得件数はreadCountではなくCountingItemStreamReaderのコミット済みの件数をそのまま使う() throws Exception {
+    void readCountとコミット済みの件数が異なる場合＿CountingItemStreamReaderの件数で突き合わせる() throws Exception {
         JobExecution execution = addJobExecution(1L);
         addCountStep(execution, 1L, 3L, 1L);
         StepExecution importStep = addImportStep(execution, 2L, 3L);

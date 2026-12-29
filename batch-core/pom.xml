@@ -69,4 +69,40 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <profiles>
+        <!-- テストの弱さを手元で測る（使い方は docs/development-guide.md §5.6）。
+             executions を書かないので、このプロファイルを付けても verify では動かない -->
+        <profile>
+            <id>pit</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <configuration>
+                            <!-- リスタートをまたぐ Skip の累計の、書く側と読む側 -->
+                            <targetClasses>
+                                <param>com.example.batch.core.exception.CumulativeBusinessSkipPolicy</param>
+                                <param>com.example.batch.core.listener.LoggingJobExecutionListener</param>
+                            </targetClasses>
+                            <targetTests>
+                                <param>com.example.batch.core.exception.CumulativeBusinessSkipPolicyTest</param>
+                                <param>com.example.batch.core.listener.LoggingJobExecutionListenerTest</param>
+                                <param>com.example.batch.core.listener.LoggingJobExecutionListenerAcrossRestartTest</param>
+                            </targetTests>
+                            <mutators>
+                                <mutator>STRONGER</mutator>
+                                <mutator>EXPERIMENTAL_NAKED_RECEIVER</mutator>
+                            </mutators>
+                            <outputFormats>
+                                <outputFormat>HTML</outputFormat>
+                                <outputFormat>XML</outputFormat>
+                            </outputFormats>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

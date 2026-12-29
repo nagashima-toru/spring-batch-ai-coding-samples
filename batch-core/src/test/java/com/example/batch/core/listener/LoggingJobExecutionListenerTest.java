@@ -11,6 +11,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.ExitStatus;
@@ -23,6 +24,11 @@ import org.springframework.batch.infrastructure.item.ExecutionContext;
 
 import com.example.batch.core.exception.CumulativeBusinessSkipPolicy;
 import com.example.batch.core.execution.BatchExitCodes;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 class LoggingJobExecutionListenerTest {
 
@@ -62,6 +68,33 @@ class LoggingJobExecutionListenerTest {
         importStep.getExecutionContext().putLong("otherKey", 5L);
         previous.addStepExecution(importStep);
         return previous;
+    }
+
+    /** 読取・書込・Skip の件数を持つ Step の実行を作る。 */
+    private static StepExecution stepExecution(long id, String stepName, JobExecution jobExecution,
+            long readCount, long writeCount, long skipCount) {
+        StepExecution step = new StepExecution(id, stepName, jobExecution);
+        step.setReadCount(readCount);
+        step.setWriteCount(writeCount);
+        step.setProcessSkipCount(skipCount);
+        return step;
+    }
+
+    /** 対象リスナーのロガーに出た INFO の整形済みメッセージを取り込む。 */
+    private static List<String> captureInfos(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(LoggingJobExecutionListener.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.INFO)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
     }
 
     @Test
@@ -117,6 +150,42 @@ class LoggingJobExecutionListenerTest {
         listener.afterJob(execution);
 
         verify(execution, never()).setExitStatus(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void Skipがありstatusが完走でない場合＿ExitStatusがCOMPLETEDでも変更しない() {
+        JobExecution execution = jobExecution(BatchStatus.STOPPED, ExitStatus.COMPLETED, 3);
+
+        listener.afterJob(execution);
+
+        verify(execution, never()).setExitStatus(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void Skipがあり完走したが業務が独自のExitStatusを設定している場合＿上書きしない() {
+        JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.NOOP, 3);
+
+        listener.afterJob(execution);
+
+        verify(execution, never()).setExitStatus(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void 複数のStepがある場合＿終了ログに読取と書込とSkipの件数の合計を出す() {
+        LocalDateTime start = LocalDateTime.now().minusMinutes(1);
+        JobExecution execution = new JobExecution(1L, new JobInstance(1L, "testJob"), new JobParameters());
+        execution.setStatus(BatchStatus.COMPLETED);
+        execution.setExitStatus(ExitStatus.COMPLETED);
+        execution.setStartTime(start);
+        execution.setEndTime(start.plusSeconds(30));
+        execution.addStepExecution(stepExecution(10L, "importStep", execution, 100, 97, 3));
+        execution.addStepExecution(stepExecution(11L, "nextStep", execution, 50, 48, 2));
+
+        List<String> infos = captureInfos(() -> listener.afterJob(execution));
+
+        assertThat(infos).singleElement().asString()
+                .startsWith("ジョブ終了: ")
+                .contains(" readCount=150 writeCount=145 skipCount=5 ");
     }
 
     @Test
