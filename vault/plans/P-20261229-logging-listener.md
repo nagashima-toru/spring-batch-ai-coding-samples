@@ -17,7 +17,7 @@ Issue #147（`LoggingJobExecutionListener` の afterJob の例外・二重読み
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
 | T-01 | done | 1 | - | LoggingJobExecutionListener が累計の読み込み失敗を警告終了にし、JobRepository を1回だけ読む | |
-| T-02 | blocked | 1 | T-01 | 計画の差分が `/code-review` を通過する | 人の判断が必要: 累計の読み込み失敗で警告終了（終了コード2）にする動きは docs/architecture.md:163（計画で追加した行）に書かれたが、pointExpiryJob の確定済み文書は「終了コードは0と1のみ・2は発生しない」のまま（docs/projects/member-point-expiry の requirements.md:88、basic-design.md:139・230、detail-design/POINT-001.md:131-133・265、system-test/scenarios.md の No.7。いずれも共通リスナーを使うジョブ）。これらの要件・設計文書を改訂するか（本タスクの直してよいファイルの外なので別タスク/Issue にするか）を決める必要がある。/code-review の重要度は nit で、動き自体は T-01 の決定済みのとおり |
+| T-02 | todo | 0 | T-01 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
