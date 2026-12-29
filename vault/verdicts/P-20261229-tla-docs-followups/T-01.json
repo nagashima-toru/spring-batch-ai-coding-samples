@@ -1,0 +1,44 @@
+{
+  "task": "P-20261229-tla-docs-followups/T-01",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 16:59",
+  "criteria": [
+    {
+      "text": "（指摘1）§7.3 に Central Portal の SNAPSHOT リポジトリの URL と確認した時点があり、2026-10 の写しで確認した事実・2026-12-29 に確認できたこと・確かめられなかったこと（そこに 1.8.0-SNAPSHOT があること）が区別して書かれ、説明サイト `central.sonatype.org` を置き場所とする記述が無い。`grep -c 'central.sonatype.com/repository/maven-snapshots/' docs/tla/README.md` が `1`、`grep -c '2026-12-29' docs/tla/README.md` が `1` 以上",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'central.sonatype.com/repository/maven-snapshots/' docs/tla/README.md` / `grep -c '2026-12-29' docs/tla/README.md` / 出力: 1 / 1。`git diff --merge-base work/p-20261229-tla-docs-followups -- docs/tla/README.md` で §7.3 に 2026-10 の写しの事実・2026-12-29 の確認事項・確かめられなかった事項(1.8.0-SNAPSHOT の存在)が別々の文で書かれ、central.sonatype.org は根拠の説明ページ(publish-portal-snapshots)としてのみ現れる。§7 前置きに確認時点は §7.3 とある"
+    },
+    {
+      "text": "（指摘2）§7.5 手順2が、GitHub の API が返すアセットの `digest` と手元で計算した SHA-256 の一致を確かめる手順になり、`digest` が無い時は本物かを確かめられないと書かれている。`grep -c '本物かを確かめられない' docs/tla/README.md` が `1`、`grep -rn '2回取得' docs .claude scripts CLAUDE.md` の出力が空",
+      "ok": true,
+      "note": "実行コマンド: `grep -c '本物かを確かめられない' docs/tla/README.md` / `grep -rn '2回取得' docs .claude scripts CLAUDE.md` / 出力: 1 / 空。差分の §7.5 手順2は GitHub の API の assets の `digest` と `sha256sum`(`shasum -a 256`)の値を比べて一致時に TLA_SHA256 に書き、`digest` が無い時は本物かを確かめられないと PR に書く手順"
+    },
+    {
+      "text": "（指摘3）§7.4 に構成・公平性の指定の件数が無く、性質名（CanRunAgain・EventuallyAllDone・RestartRecovers）と `WF_` を使っていることが残っている。`grep -cE '件のうち|10件|5つ|4行・3ファイル' docs/tla/README.md` が `0`、`grep -c 'CanRunAgain・EventuallyAllDone・RestartRecovers' docs/tla/README.md` が `1`",
+      "ok": true,
+      "note": "実行コマンド: `grep -cE '件のうち|10件|5つ|4行・3ファイル' docs/tla/README.md` / `grep -c 'CanRunAgain・EventuallyAllDone・RestartRecovers' docs/tla/README.md` / 出力: 0 / 1。差分の §7.4 の本文と Apalache の行は件数が無く `WF_` の記述が残る"
+    },
+    {
+      "text": "（指摘4・5）§7.5 手順4が、コメントを行番号でなく使い方の行として指し、確かめ直す対象に §7.2「検査できる性質」の行と、§7.4 の TLC の行の「§7.2 の基準をすべて満たす」という判断を含む。`grep -c '使い方:' docs/tla/README.md` が `1`、`grep -c 'すべて満たす' docs/tla/README.md` が `2`、`grep -rn '8行目' docs .claude scripts CLAUDE.md` の出力が空",
+      "ok": true,
+      "note": "実行コマンド: `grep -c '使い方:' docs/tla/README.md` / `grep -c 'すべて満たす' docs/tla/README.md` / `grep -rn '8行目' docs .claude scripts CLAUDE.md` / 出力: 1 / 2 / 空。差分の §7.5 手順4は §7.2「検査できる性質」の行と §7.4 の TLC の行の判断を確かめ直す対象に含み、`# 使い方:` の行を指す(scripts/tla-check.sh:8 に該当行が実在)"
+    },
+    {
+      "text": "（指摘6）§2 の jar の取得の箇条が、1行目の末尾も箇条の末尾も「。」で終わらない。`grep -c '選定の理由は §7）$' docs/tla/README.md` が `1`",
+      "ok": true,
+      "note": "実行コマンド: `grep -c '選定の理由は §7）$' docs/tla/README.md` / 出力: 1。差分の §2 の箇条は1行目が「リポジトリに入れない」、2行目が「（…は §7）」で終わり、どちらも末尾に「。」が無い"
+    },
+    {
+      "text": "§5 の表の Issue #141 の行と、§1・§3〜§6 が変わっていない（`git diff --merge-base work/p-20261229-tla-docs-followups -- docs/tla/README.md` の差分が §2 と §7 だけにある）",
+      "ok": true,
+      "note": "実行コマンド: `git diff --merge-base work/p-20261229-tla-docs-followups -- docs/tla/README.md` / 出力: ハンクは §2(29行付近の箇条)と §7(前置き・§7.3・§7.4・§7.5)のみ。§1・§3〜§6(§5 の表の #141 の行を含む)に変更なし"
+    },
+    {
+      "text": "`bash scripts/tla-check.sh 2>&1 | tail -1` の出力が `TLA+ モデル検査: 38 件中 38 件が期待どおり` である",
+      "ok": true,
+      "note": "実行コマンド: `bash scripts/tla-check.sh 2>&1 | tail -1`(対象 worktree) / 出力: TLA+ モデル検査: 38 件中 38 件が期待どおり"
+    }
+  ],
+  "reasons": []
+}
