@@ -18,9 +18,9 @@ GitHub Issue #156 の残りの指摘を、項目4を除いて直す（前回は 
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | todo | 0 | - | sample05 の結合テストと CumulativeBusinessSkipPolicyTest が確かめたいことを確かめる | |
-| T-02 | todo | 0 | - | PIT の説明と文書の技術スタックの版を実際に合わせる | |
-| T-03 | todo | 0 | - | ResumeKeyCheckingItemReader のテストを足し PIT の対象に加える | |
+| T-01 | doing | 1 | - | sample05 の結合テストと CumulativeBusinessSkipPolicyTest が確かめたいことを確かめる | |
+| T-02 | doing | 1 | - | PIT の説明と文書の技術スタックの版を実際に合わせる | |
+| T-03 | doing | 1 | - | ResumeKeyCheckingItemReader のテストを足し PIT の対象に加える | |
 | T-04 | todo | 0 | T-01,T-02,T-03 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
