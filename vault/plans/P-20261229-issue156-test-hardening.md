@@ -1,6 +1,6 @@
 ---
 id: P-20261229-issue156-test-hardening
-status: approved
+status: done
 ---
 # ゴール
 GitHub Issue #156 の残りの指摘を、項目4を除いて直す（前回は Issue #148・PR #157）。
