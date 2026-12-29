@@ -14,7 +14,7 @@ Issue #161 を直す。batch-core の `ResumeKeyCheckingItemReader` が2回目�
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | doing | 1 | - | ResumeKeyCheckingItemReader が再開位置の業務キーをアンカーに復元する | |
+| T-01 | review | 1 | - | ResumeKeyCheckingItemReader が再開位置の業務キーをアンカーに復元する | |
 | T-02 | doing | 1 | - | TLA+ の仕様でアンカーの消失と修正後の形を検査できる | |
 | T-03 | todo | 0 | T-01, T-02 | 計画の差分が `/code-review` を通過する | |
 
