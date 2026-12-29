@@ -36,6 +36,8 @@ argument-hint: [ゴール | unblock <計画ID> <id> [--fresh] [回答]]
 ## B. blocked を解除する（引数が `unblock <計画ID> <id> [--fresh] [回答]` のコマンドの時）
 `--fresh` は `<id>` の直後にだけ書ける。回答の中の `--fresh` の文字列は回答の一部として扱う。`--fresh` が無い既定は worktree の引き継ぎ：unblock では worktree に触れず、再着手の時に `/run` が `scripts/transition.py` の `--resume-worktree` で log のその id の最後の記録行の worktree を引き継ぐ（残っていなければ `/run` が新しい worktree で作り直す）。`--fresh` の時は、unblock の中で前回の worktree を破棄するので、再着手は新しい worktree で始まる。
 
+unblock では verdict（`vault/verdicts/<計画ID>/<id>.json`）に触れない（消すことも書き換えることもしない）。再着手の todo→doing で `scripts/transition.py` が前回の verdict を削除するので、`--fresh` の有無に関係なく、前回の PASS で done にはできない。
+
 1. 解除の指示が `/plan unblock <計画ID> <id> [--fresh] [回答]` のコマンドで来たことを確認する。人が自然文で解除を伝えた場合（引数が `unblock <計画ID> <id>` の形でない場合）は解除せず、「`/plan unblock <計画ID> <id> [--fresh] [回答]` を打ってください」と案内して**止まる**
 2. `vault/plans/<計画ID>.md` のタスク表で、`<id>` の行の status が `blocked` であることを確認する。`blocked` でなければ解除せず状況を伝えて止まる
 3. 回答が成果物の追加（宣言されていないファイルを変えてよい）や受け入れ基準の変更を含む時は、タスク票の「成果物」「受け入れ基準」を Edit で直さず、次のコマンドで直す（タスク票と log をコミットするので、手順4の「決定済み」への追記より前に行う）：

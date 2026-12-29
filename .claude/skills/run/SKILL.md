@@ -61,7 +61,7 @@ log の日時は transition.py が実時刻で書くので、run は書かない
 3. 無ければ、`todo` かつ `after` に列挙された全タスクの `status` が `done`（`after` が `-` なら無条件）である行を、タスク表の上から順に並べたものを「着手可能集合」とする。引数 `$ARGUMENTS` に ID があれば、着手可能集合をその1行だけに絞る。着手可能集合の先頭から環境変数 `HARNESS_MAX_PARALLEL`（既定 3。未設定時は3を使う。`HARNESS_MAX_ATTEMPTS` と同じ環境変数パターン）件までを選ぶ
 4. 選べる行が無ければ「取れるタスクがありません」と報告して終わる
 5. 選んだ行のうち、`vault/log/<計画ID>.md` にその id の記録行（`<id> worktree path=`）がある行は、まず1 id ずつ（1回の Bash に1回）`python3 scripts/transition.py <計画ID> <id> doing --resume-worktree` を呼ぶ。終了コード0ならその id を「引き継ぎ」として、標準出力の `path=`・`branch=`・`plan_head=` を控える。5なら通常の着手に回す。1なら終了コード1と同じく人に報告して止める。残りの id を、次のとおり1回の todo→doing で着手する
-6. 選んだ行の id をカンマでつないで早見表1の呼び出し `python3 scripts/transition.py <計画ID> <id>[,<id>...] doing` を1回行う（計画票・log の書き換えとコミットを transition.py が行う。コミットが要る理由：手順3の worktree はコミット済みの HEAD から分岐するため）。終了コード1なら人に報告して止める
+6. 選んだ行の id をカンマでつないで早見表1の呼び出し `python3 scripts/transition.py <計画ID> <id>[,<id>...] doing` を1回行う（計画票・log の書き換えとコミットを transition.py が行う。コミットが要る理由：手順3の worktree はコミット済みの HEAD から分岐するため）。この todo→doing（手順5の `--resume-worktree` を含む）で、transition.py はその id の前回の verdict を削除する（unblock 後の再着手で、古い PASS で done にできないようにするため。run が手で消す必要は無い）。終了コード1なら人に報告して止める
 
 ## 3. 作る
 1. 手順2で選んだタスク全部について、`git rev-parse HEAD`（このブランチ＝計画ブランチの現在の HEAD）を1回だけ控える（以下 `PLAN_HEAD`）。手順2の一括反映（doing への更新・ログ追記）が済んだ直後の値を使う。ただし手順2で引き継いだ id の `PLAN_HEAD` は、この HEAD ではなく `--resume-worktree` の標準出力の `plan_head`（transition.py が worktree に取り込んだ計画ブランチの HEAD。worktree の内容と一致する）を使う（review・blocked・done の `--plan-head` に渡す）。あわせて `echo "${HARNESS_CREATOR_MODEL:-}"` を1回だけ実行し、出力（以下 `CREATOR_MODEL`）を控える。値の検査はしない
@@ -117,7 +117,7 @@ blocked ではない完了報告を受けたタスクについて、id ごとに
 全 verifier の完了を待った上で、対象タスク（手順5で verifier を呼んだタスク）を1件ずつ、計画票のタスク表の上から並んだ順に**逐次**処理する。transition.py がコミット・マージを行うので、複数タスクが同時に PASS していても並行に呼ばず、1件ずつ完了させてから次のタスクに移る。
 
 各タスクについて：
-1. `vault/verdicts/<計画ID>/<id>.json` が存在しない場合、まず対象タスクの worktree のパス（手順3の4で保持したもの）配下の同じ相対パス（`<worktree のパス>/vault/verdicts/<計画ID>/<id>.json`）を確認する。存在すれば `cp <worktree のパス>/vault/verdicts/<計画ID>/<id>.json vault/verdicts/<計画ID>/<id>.json` でメインリポジトリ側へコピーし（log には書かない。コピーした verdict は done のコミットに含まれる）、手順2で通常どおり読む。worktree 側にも見つからない場合は検証未完了として扱い、そのタスクは次のタスクに進まず処理を止める（人に確認する）
+1. `vault/verdicts/<計画ID>/<id>.json` が存在しない場合、まず対象タスクの worktree のパス（手順3の4で保持したもの）配下の同じ相対パス（`<worktree のパス>/vault/verdicts/<計画ID>/<id>.json`）を確認する。存在すれば `git -C <worktree のパス> status --porcelain -- vault/verdicts/<計画ID>/<id>.json` を実行する。出力が空なら、verifier が今回書いたものではない（コミット済みの前回の verdict）のでコピーせず「見つからない」として扱う。出力があれば（未追跡か変更あり）`cp <worktree のパス>/vault/verdicts/<計画ID>/<id>.json vault/verdicts/<計画ID>/<id>.json` でメインリポジトリ側へコピーし（log には書かない。コピーした verdict は done のコミットに含まれる）、手順2で通常どおり読む。worktree 側にも見つからない場合は検証未完了として扱い、そのタスクは次のタスクに進まず処理を止める（人に確認する）
 2. `vault/verdicts/<計画ID>/<id>.json`（手順1でコピーした場合はコピー後のファイル）を読み、`result` と `attempt` を確認する。`attempt` が計画票のタスク表の値と一致しない verdict は「無い」ものとして扱い、そのタスクは検証未完了として次のタスクに進まず処理を止める（人に確認する）
 3. `PASS` の場合：`人の判断が必要:` の要素は、主に計画単位のレビュータスク（`.claude/agents/planner.md` の「計画単位のレビュータスク」節）の verdict に出る。まず done を呼ぶ前に、verdict の `reasons` に `人の判断が必要:` で始まる要素が1つでもあるかを確かめる。あれば done を呼ばない。その要素をすべて言い換えずに Write ツールで質問ファイル（例：`/tmp/<計画ID>-<id>-question.txt`）に書き、次を1回呼ぶ。`--no-model` と `--worktree` は付けない（verifier の判断による遷移で、`--worktree` 付きの blocked は doing からだけ）。
    `python3 scripts/transition.py <計画ID> <id> blocked --question-file <質問ファイル> --note "人の判断が必要"`

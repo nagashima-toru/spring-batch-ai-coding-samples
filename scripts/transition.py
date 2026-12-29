@@ -11,7 +11,10 @@
   1. 計画票 vault/plans/<計画ID>.md のタスク表の status・attempt・question を書き換える
   2. vault/log/<計画ID>.md に `- <日時> <id> <旧>→<新> attempt=<n>[ <補足>]` を id の順に追記する
      （日時は UTC+9 固定のスクリプトの実時刻）
-  3. 計画票と log だけを `git commit` する（ほかに staged な変更があっても混ぜない）
+  3. 計画票と log だけを `git commit` する（ほかに staged な変更があっても混ぜない）。
+     todo→doing では、渡した id の前回の verdict を削除する（vault/verdicts/<計画ID>/<id>.json。
+     退避先は作らない）。HEAD にある verdict は削除も同じコミットに含め、未追跡・stage だけの
+     verdict は消すだけでコミットに含めない。拒否した時は消さず、コミットに失敗した時は元に戻す
 
 遷移表は todo→doing・doing→doing・doing→review・doing→blocked・review→done・
 review→doing・review→blocked の7つだけ。承認と blocked の解除は扱わない。
@@ -77,15 +80,19 @@ creator.md の frontmatter の model。値の検査はしない。verifier= は�
   （その行が todo でなければ終了コード1）。引き継ぐ worktree は log のその id の最後の
   `worktree path=… branch=… plan_head=…` の記録行から取る。
   1. worktree の未コミット分があれば `<計画ID>/<id>: creator 成果物をオーケストレーターが収集` でコミットする
+     その前に、worktree に残る未追跡の vault/verdicts/<計画ID>/<id>.json を削除する（収集に
+     混ぜない。追跡されている verdict には触れない）
   2. 計画ブランチの今の HEAD を H とし、H が worktree のブランチの祖先でなければ worktree の中で
      `git merge --no-ff H` を行う（衝突・失敗したら merge --abort して終了コード5）
   3. 計画票の行を doing・attempt=1 にし、log に `todo→doing attempt=1 worktree を引き継ぎ`
-     （モデルは付けない）を追記して、計画票と log だけをコミットする
+     （モデルは付けない）を追記してコミットする。コミットに含めるのは計画票・log と、
+     HEAD にある前回の verdict の削除だけ。メイン側の前回の verdict を削除するのもここ
+     （扱いは通常の todo→doing と同じ。終了コード5の時は消さない）
   成功（終了コード0）の標準出力の `plan_head=<H>` を、run はその id の review・blocked・done の
   `--plan-head` に使う（diff_gate は base と branch の2点比較なので、base は worktree に取り込み済みの H）。
   引き継げない時（記録行が無い・worktree の検証に通らない・マージの衝突）は何も変えず終了コード5で、
   標準出力に `<計画ID>/<id>: 引き継げない（<理由>）` を出す。run はその id を通常の todo→doing に回す。
-  状態のコミットに失敗したら計画票・log を戻して終了コード1（worktree 側のマージは取り消さない）。
+  状態のコミットに失敗したら計画票・log・メイン側の verdict を戻して終了コード1（worktree 側のマージは取り消さない）。
 
 終了コード:
     0  review／done にした
@@ -320,16 +327,24 @@ def log_with_lines(log_path, lines):
     return before + add.encode("utf-8"), before
 
 
-def commit_files(root, files, subject, paths):
+def verdict_rel_path(plan_id, tid):
+    return "vault/verdicts/%s/%s.json" % (plan_id, tid)
+
+
+def commit_files(root, files, subject, paths, deletes=()):
     """files: (相対パス, 新しい bytes) のリストを書き、paths だけを1回でコミットする。
 
-    失敗したら書いたファイルを元に戻して終了コード1（fail）。
+    deletes の相対パスは作業ツリーと index から消す。HEAD にあるものは削除もコミットに含める。
+    失敗したら書いたファイル・消したファイルを元に戻して終了コード1（fail）。
     """
     saved = []  # (絶対パス, 元の bytes または None)
     created_dirs = []
     err = ""
+    in_head = [
+        rel for rel in deletes if run_git(root, "cat-file", "-e", "HEAD:" + rel).returncode == 0
+    ]
     try:
-        for rel, data in files:
+        for rel in list(deletes) + [f[0] for f in files]:
             path = os.path.join(root, rel)
             saved.append((path, read_bytes(path) if os.path.exists(path) else None))
         for rel, data in files:
@@ -341,10 +356,18 @@ def commit_files(root, files, subject, paths):
             with open(path, "wb") as f:
                 f.write(data)
         r = run_git(root, "add", "--", *paths)
+        for rel in deletes:
+            if r.returncode != 0:
+                break
+            r = run_git(root, "rm", "--cached", "-q", "-f", "--ignore-unmatch", "--", rel)
+            path = os.path.join(root, rel)
+            if r.returncode == 0 and os.path.exists(path):
+                os.remove(path)
         if r.returncode == 0:
-            r = run_git(root, "commit", "-q", "-m", subject, "--", *paths)
+            r = run_git(root, "commit", "-q", "-m", subject, "--", *(list(paths) + in_head))
         if r.returncode != 0:
-            err = r.stderr
+            # 出力の無い pre-commit フックなどは標準エラーが空になるので、終了コードで判定する
+            err = r.stderr.strip() or r.stdout.strip() or "git の終了コード %d" % r.returncode
     except OSError as exc:
         err = str(exc)
 
@@ -363,7 +386,7 @@ def commit_files(root, files, subject, paths):
                 os.rmdir(d)
             except OSError:
                 pass
-        run_git(root, "reset", "-q", "--", *paths)
+        run_git(root, "reset", "-q", "--", *(list(paths) + in_head))
         fail("git の操作に失敗したため元に戻しました: %s" % err.strip())
 
 
@@ -727,6 +750,18 @@ def resume_worktree(args, root, plan_id, plan_rel, log_rel, plan_lines, position
     if problem:
         return cannot(problem)
 
+    # 前回の verdict が worktree に未追跡で残っていれば、収集コミットに混ざる前に削除する
+    verdict_rel = verdict_rel_path(plan_id, tid)
+    wt_verdict = os.path.join(worktree, verdict_rel)
+    if (
+        os.path.exists(wt_verdict)
+        and run_git(worktree, "ls-files", "--error-unmatch", "--", verdict_rel).returncode != 0
+    ):
+        try:
+            os.remove(wt_verdict)
+        except OSError as exc:
+            fail("worktree の verdict を削除できません: %s" % exc)
+
     collect_worktree(worktree, plan_id, tid)
 
     r = run_git(root, "rev-parse", "HEAD")
@@ -761,12 +796,12 @@ def resume_worktree(args, root, plan_id, plan_rel, log_rel, plan_lines, position
     try:
         commit_files(
             root, [(plan_rel, new_plan), (log_rel, new_log)],
-            "%s/%s: todo→doing" % (plan_id, tid), [plan_rel, log_rel],
+            "%s/%s: todo→doing" % (plan_id, tid), [plan_rel, log_rel], [verdict_rel],
         )
     except SystemExit:
         sys.stderr.write(
             "[transition] worktree 側の計画ブランチの取り込みは取り消していません。"
-            "状態のコミットだけ失敗したため、計画票と log は元に戻しました\n"
+            "状態のコミットだけ失敗したため、計画票・log・verdict は元に戻しました\n"
         )
         raise
     print(
@@ -926,7 +961,14 @@ def main(argv):
         paths += ["vault/verdicts/%s/%s.json" % (plan_id, tid) for tid in args.id_list]
     subject = "%s/%s: %s→%s" % (plan_id, ",".join(args.id_list), old_all, target)
 
-    commit_files(root, [(plan_rel, new_plan_bytes), (log_rel, new_log_bytes)], subject, paths)
+    # 着手（todo→doing）では、前回の verdict を削除する（古い PASS で done にできないように）
+    deletes = []
+    if (old_all, target) == ("todo", "doing"):
+        deletes = [verdict_rel_path(plan_id, tid) for tid in args.id_list]
+
+    commit_files(
+        root, [(plan_rel, new_plan_bytes), (log_rel, new_log_bytes)], subject, paths, deletes
+    )
 
     for tid, old, new, attempt in plans:
         print("%s/%s: %s→%s attempt=%d" % (plan_id, tid, old, new, attempt))
