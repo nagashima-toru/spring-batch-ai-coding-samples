@@ -1,6 +1,6 @@
 ---
 id: P-20261229-announce-docs-followup
-status: approved
+status: done
 ---
 # ゴール
 GitHub Issue #159（お知らせ通知の設計書などの記載漏れ3件。もとの対応は PR #160 でマージ済み）を直す。
