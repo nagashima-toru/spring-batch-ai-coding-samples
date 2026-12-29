@@ -1,6 +1,6 @@
 ---
 id: P-20261229-tla-docs-followups
-status: approved
+status: done
 ---
 # ゴール
 GitHub Issue #150 と #152（TLA+ の文書とルールの手直し）をまとめて直す（PR 1本）。
