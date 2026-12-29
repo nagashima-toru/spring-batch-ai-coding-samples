@@ -324,6 +324,8 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
         assertThat(findStep(execution, "sample05.01ImportStep").getProcessSkipCount()).isEqualTo(1);
         // Skip の累計は Step の ExecutionContext にだけ保存する（architecture.md §6.1）。DB に保存された内容で確かめる
         JobExecution saved = jobRepository.getJobExecution(execution.getId());
+        // 空の ExecutionContext が返っても下の確認は通るため、保存された内容を読めたことを先に確かめる
+        assertThat(saved.getExecutionContext().toMap()).containsKey("batch.version");
         assertThat(saved.getExecutionContext().toMap().keySet())
                 .noneMatch(key -> key.startsWith(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY));
     }
@@ -410,13 +412,20 @@ class Sample05ApiImportJobIT extends AbstractJobIT {
      * @return DB から読み直した、落ちた後の JobExecution（メモリ上の ExecutionContext に残った値を使わないため）
      */
     private JobExecution startAndCrashAfterStepCompleted(String stepName) throws Exception {
-        doThrow(new IllegalStateException("Job の ExecutionContext を保存する前に落ちた"))
+        String crashMessage = "Job の ExecutionContext を保存する前に落ちた";
+        doThrow(new IllegalStateException(crashMessage))
                 .when(jobRepository).updateExecutionContext(argThat((JobExecution e) -> e.getStepExecutions().stream()
                         .anyMatch(s -> stepName.equals(s.getStepName()) && s.getStatus() == BatchStatus.COMPLETED)));
 
         JobExecution first = jobOperator.start(job, uniqueParameters()
                 .addLocalDate("syncDate", LocalDate.of(2026, 7, 14))
                 .toJobParameters());
+
+        // 別の原因で落ちていないことを確かめる。失敗の例外は DB に保存されないため、起動の戻り値で見る。
+        // 差し込んだ例外は Spring Batch が JobExecutionException で包むため、根本原因を見る
+        assertThat(first.getAllFailureExceptions()).anySatisfy(e -> assertThat(e)
+                .hasRootCauseInstanceOf(IllegalStateException.class)
+                .hasRootCauseMessage(crashMessage));
 
         JobExecution crashed = jobRepository.getJobExecution(first.getId());
         assertThat(crashed.getStatus()).isEqualTo(BatchStatus.FAILED);
