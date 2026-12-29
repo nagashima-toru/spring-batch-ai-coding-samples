@@ -1,0 +1,44 @@
+{
+  "task": "P-20261229-issue148-test-hardening/T-04",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 16:07",
+  "criteria": [
+    {
+      "text": "`/code-review` で計画の差分に致命的な指摘が残っていない（`vault/rules/verifier/code-review.md` に従って判定する）",
+      "ok": true,
+      "note": "確認方法: Skill ツールで `code-review`（対象 /home/claude/wt/t04、範囲 `git diff --merge-base main`、計画一式4種は除く、effort・--max-findings の指定なし）を実行 / 出力: Must 0件、Should 3件、Ask 0件、対象外（既存コード）0件。クラッシュ・データ破損・誤った結果に当たる指摘は無い。Should（致命的でないので判定に使わない）：(1) batch-sample/src/test/java/com/example/batch/sample/job05_api_import/Sample05ApiImportJobIT.java 384行 突き合わせ Step が FAILED になった後にリスタートする結合テストが無くなった (2) docs/development-guide.md 317行 NO_COVERAGE の説明「テストが通っていない」が「失敗した」とも読める (3) 同 318行 mutations.xml にテストごとの検出数がそのまま載っているように読めるが、実際は killingTests を数える必要がある。参照したルール: vault/rules/verifier/code-review.md"
+    },
+    {
+      "text": "`./mvnw clean verify 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（結合テストと batch-sample のカバレッジ80%を含む）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify`（worktree /home/claude/wt/t04 で JAVA_HOME=JDK 25・TESTCONTAINERS_RYUK_DISABLED=true。出力をログに保存してから grep） / 出力: 終了コード 0、`grep -c '^\\[INFO\\] BUILD SUCCESS$'` = 1。単体 batch-core 194・batch-sample 186、結合 71、失敗 0・Skipped 0。Checkstyle 違反 0、SpotBugs の BugInstance 0、2モジュールとも `All coverage checks have been met.`。参照したルール: vault/rules/verifier/build-verification.md"
+    },
+    {
+      "text": "上のビルドのレポートで、結合テストは15件（`grep -c 'testcase name=' batch-sample/target/failsafe-reports/TEST-com.example.batch.sample.job05_api_import.Sample05ApiImportJobIT.xml` が `15`）で、状態を作るためにキーを消す行が無い（`grep -cE 'getExecutionContext..\\.remove' batch-sample/src/test/java/com/example/batch/sample/job05_api_import/Sample05ApiImportJobIT.java` が `0`）",
+      "ok": true,
+      "note": "実行コマンド: 基準の `grep -c` と `grep -cE`（2行目のビルドの直後）/ 出力: 15・0。レポートの testsuite は tests=15 errors=0 skipped=0 failures=0。差分を読み、状態の再現が `updateExecutionContext` を例外にする方法に変わり、キーを消す処理が別の書き方でも残っていないことを確認"
+    },
+    {
+      "text": "`./mvnw clean test-compile -Ppit -pl batch-core pitest:mutationCoverage 2>&1 | grep -c 'Generated 47 mutations'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean test-compile -Ppit -pl batch-core pitest:mutationCoverage`（worktree /home/claude/wt/t04 で JAVA_HOME=JDK 25・TESTCONTAINERS_RYUK_DISABLED=true。出力をログに保存してから grep） / 出力: 終了コード 0、`grep -c 'Generated 47 mutations'` = 1（Generated 47 mutations Killed 38 (81%)）"
+    },
+    {
+      "text": "上の実行のレポートで、補強した箇所が検出のまま（`grep -c 'KILLED.*lineNumber.146.' batch-core/target/pit-reports/mutations.xml` が `2`、`grep -c 'KILLED.*lineNumber.8[01256].' batch-core/target/pit-reports/mutations.xml` が `9`、`grep -c 'KILLED.*lineNumber.101.' batch-core/target/pit-reports/mutations.xml` が `2`）",
+      "ok": true,
+      "note": "実行コマンド: 基準の `grep -c` 3種を batch-core/target/pit-reports/mutations.xml に実行（4行目の実行の直後）/ 出力: 146行 2、80〜86行 9、101行 2。全体は KILLED 38・SURVIVED 9"
+    },
+    {
+      "text": "`./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（全モジュールの Checkstyle・SpotBugs・単体テスト）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false`（worktree /home/claude/wt/t04 で JAVA_HOME=JDK 25・TESTCONTAINERS_RYUK_DISABLED=true。出力をログに保存してから grep） / 出力: 終了コード 0、`grep -c '^\\[INFO\\] BUILD SUCCESS$'` = 1。Tests run: batch-core 194・batch-sample 186、失敗 0。Checkstyle 違反 0、SpotBugs の BugInstance 0（batch-sample の Coverage の WARNING は -DskipITs のためで判定に使わない）。参照したルール: vault/rules/verifier/build-verification.md"
+    },
+    {
+      "text": "`./mvnw clean verify -DskipITs -pl batch-core 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（batch-core のカバレッジ80%）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -pl batch-core`（worktree /home/claude/wt/t04 で JAVA_HOME=JDK 25・TESTCONTAINERS_RYUK_DISABLED=true。出力をログに保存してから grep） / 出力: 終了コード 0、`grep -c '^\\[INFO\\] BUILD SUCCESS$'` = 1。Tests run: 194・失敗 0、`All coverage checks have been met.`"
+    }
+  ],
+  "reasons": []
+}
