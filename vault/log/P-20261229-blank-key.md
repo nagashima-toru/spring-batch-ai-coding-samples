@@ -1,3 +1,5 @@
 - 2026-12-29 19:37 - draft→approved /plan による自動承認
 - 2026-12-29 19:37 T-01 todo→doing attempt=1
 - 2026-12-29 23:08 T-01 doing→doing attempt=2 利用上限による中断から再開
+- 2026-12-29 23:10 T-01 worktree path=/home/user/spring-batch-ai-coding-samples/.claude/worktrees/agent-ae8136179be7f35cb branch=worktree-agent-ae8136179be7f35cb plan_head=80c545dc16e48286b57348417a802783d0dbe1f2
+- 2026-12-29 23:10 T-01 doing→review attempt=2 creator=sonnet
