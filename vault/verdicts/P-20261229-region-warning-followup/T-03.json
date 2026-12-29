@@ -1,0 +1,14 @@
+{
+  "task": "P-20261229-region-warning-followup/T-03",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 17:19",
+  "criteria": [
+    {"text": "`/code-review` で計画の差分に致命的な指摘が残っていない（`vault/rules/verifier/code-review.md` に従って判定する）", "ok": true, "note": "Skill code-review を対象 worktree の `git diff --merge-base main`（vault の4種を除く。HARNESS_BASE_BRANCH は空）で実行。参照ルール: vault/rules/verifier/code-review.md / 出力: important 0件・nit 2件。区分は Must 0件・Ask 0件・Should 2件。(1) docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md:155 付近に、UNKNOWN で残った実行の是正手順の記載・参照先が無い (2) docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla:45 の注記が、ID キーの無い改修前の実行をそのまま数える分岐に触れていない。いずれもクラッシュ・データ破損・誤った結果ではなく FAIL の根拠にしない"},
+    {"text": "全体のビルドが成功する（`./mvnw clean verify 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`）", "ok": true, "note": "実行コマンド: worktree で `./mvnw clean verify`（出力をログに保存して grep） / 出力: 終了コード0、`^[INFO] BUILD SUCCESS$` が 1、All coverage checks have been met。vault/rules/verifier/build-verification.md の `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false` と `./mvnw clean verify -DskipITs -pl batch-core` も終了コード0・BUILD SUCCESS"},
+    {"text": "上のビルドの後、`AnnouncementNotifyJobIT` の8件が Skip なしで成功している（`grep -c 'Tests run: 8, Failures: 0, Errors: 0, Skipped: 0' batch-sample/target/failsafe-reports/com.example.batch.sample.job_announcement_notify.AnnouncementNotifyJobIT.txt` が `1`）", "ok": true, "note": "実行コマンド: 全体ビルドの後、worktree で基準の grep -c をそのまま実行 / 出力: 1"},
+    {"text": "同じく、`AnnouncementNotifyRegionCheckCommitFailureIT` の2件が Skip なしで成功している（`grep -c 'Tests run: 2, Failures: 0, Errors: 0, Skipped: 0' batch-sample/target/failsafe-reports/com.example.batch.sample.job_announcement_notify.AnnouncementNotifyRegionCheckCommitFailureIT.txt` が `1`）", "ok": true, "note": "実行コマンド: 全体ビルドの後、worktree で基準の grep -c をそのまま実行 / 出力: 1"},
+    {"text": "TLA+ のモデル検査が全件期待どおりである（`bash scripts/tla-check.sh 2>&1 | tail -1` が `TLA+ モデル検査: 38 件中 38 件が期待どおり`）", "ok": true, "note": "実行コマンド: worktree で `bash scripts/tla-check.sh 2>&1 | tail -1` / 出力: TLA+ モデル検査: 38 件中 38 件が期待どおり"}
+  ],
+  "reasons": []
+}
