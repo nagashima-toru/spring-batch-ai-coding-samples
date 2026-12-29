@@ -2,6 +2,8 @@ package com.example.batch.core.item;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.batch.infrastructure.item.ExecutionContext;
 import org.springframework.batch.infrastructure.item.ItemStreamException;
+import org.springframework.batch.infrastructure.item.ItemStreamReader;
 import org.springframework.batch.infrastructure.item.file.FlatFileItemReader;
 import org.springframework.batch.infrastructure.item.file.FlatFileParseException;
 import org.springframework.batch.infrastructure.item.support.AbstractItemCountingItemStreamItemReader;
@@ -428,6 +431,151 @@ class ResumeKeyCheckingItemReaderTest {
 
         assertThat(context.getLong(ResumeKeyCheckingItemReader.anchorPositionKey("resume"))).isEqualTo(1L);
         assertThat(context.getString(ResumeKeyCheckingItemReader.anchorKeyKey("resume"))).isEqualTo("1");
+    }
+
+    // ---- 再開位置の境目とリスタートを重ねる場合 ----
+
+    @Test
+    void 一件も読まずに保存した位置0からのリスタートでは先頭から読む() throws Exception {
+        List<String> items = List.of("1", "2", "3");
+        ExecutionContext context = commitAfter(items, 0);
+
+        var restarted = checking(items);
+        restarted.open(context);
+
+        assertThat(readAll(restarted)).containsExactly("1", "2", "3");
+    }
+
+    @Test
+    void リスタート後に続きを読んで保存すると次のリスタートはその続きから読む() throws Exception {
+        List<String> items = List.of("1", "2", "3", "4", "5", "6");
+        ExecutionContext context = commitAfter(items, 2);
+        var second = checking(items);
+        second.open(context);
+        second.read();
+        second.read();
+        second.update(context);
+        second.close();
+
+        var third = checking(items);
+        third.open(context);
+
+        assertThat(context.getLong(ResumeKeyCheckingItemReader.positionKey("resume"))).isEqualTo(4L);
+        assertThat(readAll(third)).containsExactly("5", "6");
+    }
+
+    @Test
+    void リスタート後に読まずに保存してもアンカーの位置とキーは失われない() {
+        List<String> items = List.of("1", "2", "", "4");
+        ExecutionContext context = commitAfterIgnoringErrors(items, 3,
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+        var restarted = new ResumeKeyCheckingItemReader<>("resume", new ListReader(items),
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+        restarted.open(context);
+        var saved = new ExecutionContext();
+
+        restarted.update(saved);
+
+        assertThat(saved.getLong(ResumeKeyCheckingItemReader.anchorPositionKey("resume"))).isEqualTo(2L);
+        assertThat(saved.getString(ResumeKeyCheckingItemReader.anchorKeyKey("resume"))).isEqualTo("2");
+    }
+
+    @Test
+    void アンカーより前の要素のキーがアンカーと違っても入力が同じなら続きから読む() throws Exception {
+        List<String> items = List.of("1", "2", "", "4");
+        ExecutionContext context = commitAfterIgnoringErrors(items, 3,
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+
+        var restarted = new ResumeKeyCheckingItemReader<>("resume", new ListReader(items),
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+        restarted.open(context);
+
+        assertThat(readAll(restarted)).containsExactly("4");
+    }
+
+    @Test
+    void 業務例外の位置で止まった後に入力が短くなっていればリスタートは失敗する() {
+        ExecutionContext context = commitAfterIgnoringErrors(List.of("1", "!biz2"), 2, item -> item);
+
+        var restarted = checking(List.of("1"));
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("入力が再開位置より短い");
+    }
+
+    @Test
+    void キーが無くアンカーも無い位置に別の要素が来ていればリスタートは失敗する() {
+        ExecutionContext context = commitAfterIgnoringErrors(List.of(""), 1,
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+
+        var restarted = new ResumeKeyCheckingItemReader<>("resume", new ListReader(List.of("9")),
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("再開位置の要素のキーが前回と違う");
+    }
+
+    // ---- 保存の形式と委譲先 ----
+
+    @Test
+    void 保存するExecutionContextのキー名は決まった文字列である() {
+        // キー名が変わると、前の版で保存した実行を再開できない
+        ExecutionContext context = commitAfterIgnoringErrors(List.of("1", ""), 2,
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+
+        assertThat(context.getLong("resume.position")).isEqualTo(2L);
+        assertThat(context.containsKey("resume.last.key")).isTrue();
+        assertThat(context.getLong("resume.anchor.position")).isEqualTo(1L);
+        assertThat(context.getString("resume.anchor.key")).isEqualTo("1");
+    }
+
+    @Test
+    void 標準Readerの基底クラスを継承しない委譲先にもupdateとcloseを呼ぶ() {
+        @SuppressWarnings("unchecked")
+        ItemStreamReader<String> delegate = mock(ItemStreamReader.class);
+        var reader = new ResumeKeyCheckingItemReader<>("resume", delegate, item -> item);
+        var context = new ExecutionContext();
+
+        reader.update(context);
+        reader.close();
+
+        verify(delegate).update(context);
+        verify(delegate).close();
+    }
+
+    @Test
+    void 委譲先の読込件数が0件ならリスタートを失敗させず先頭から読む() throws Exception {
+        var context = new ExecutionContext();
+        context.putLong("listReader.read.count", 0L);
+        var reader = checking(List.of("1", "2"));
+
+        reader.open(context);
+
+        assertThat(readAll(reader)).containsExactly("1", "2");
+    }
+
+    @Test
+    void 読込件数ではないキーに正の数があってもリスタートを失敗させず先頭から読む() throws Exception {
+        var context = new ExecutionContext();
+        context.putLong("listReader.other.count", 3L);
+        var reader = checking(List.of("1", "2"));
+
+        reader.open(context);
+
+        assertThat(readAll(reader)).containsExactly("1", "2");
+    }
+
+    @Test
+    void 読込件数のキーの値が数でなければリスタートを失敗させず先頭から読む() throws Exception {
+        var context = new ExecutionContext();
+        context.putString("listReader.read.count", "3");
+        var reader = checking(List.of("1", "2"));
+
+        reader.open(context);
+
+        assertThat(readAll(reader)).containsExactly("1", "2");
     }
 
     // ---- ファイル（パースできない行を含む） ----

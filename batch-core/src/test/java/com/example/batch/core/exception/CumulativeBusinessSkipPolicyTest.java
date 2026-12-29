@@ -100,6 +100,12 @@ class CumulativeBusinessSkipPolicyTest {
         assertThat(jobContext.isEmpty()).isTrue();
     }
 
+    /**
+     * Issue #138 の、{@code afterStep} で累計を Job の ExecutionContext に書く実装に戻ることを防ぐ。
+     *
+     * <p>Job の ExecutionContext は Step の終了後に別に保存されるため、その間に落ちると累計が失われる。
+     * 今の実装の {@code afterStep} は何もしないが、戻すと最後の {@code jobContext} が空であることの確認で落ちる。</p>
+     */
     @Test
     void チャンクのコミット前に失敗した場合＿StepのExecutionContextに前回までの累計を残す() {
         // 今回の実行はチャンクをコミットしていない（ロールバックしたチャンクの Skip 4件は数えない）

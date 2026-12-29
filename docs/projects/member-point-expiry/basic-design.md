@@ -4,7 +4,7 @@
 |---|---|
 | 案件名 | 会員ポイント失効バッチ（member-point-expiry） |
 | 入力（要件定義書） | docs/projects/member-point-expiry/requirements.md（2026-08-09 版・ステータス「確定」） |
-| ステータス | 確定（1.2）。[Ask] 2件は §6 のとおりユーザー確認済み・現状維持で確定 |
+| ステータス | 確定（1.3）。[Ask] 2件は §6 のとおりユーザー確認済み・現状維持で確定 |
 
 ## 1. ジョブ一覧
 
@@ -136,8 +136,9 @@ SELECT point_grant_id, member_id, points, granted_date, expiry_date, #{targetDat
     業務データ起因のエラー（Skip 対象）が存在しないため（architecture.md §5.2 の Skip は
     `BusinessException` 系のみ許可、という原則に照らしても Skip すべき事象がない）
   - エラーレコードファイルへの退避は行わない（退避対象が存在しないため。`errorFile` パラメータも設けない）
-  - **警告終了（終了コード2）は発生しない**。§5.3 の警告終了条件は「Skip が1件以上発生して完走」であり、
-    本ジョブは Skip を行わないためこの条件を満たすことがない。終了コード規約（0/2/1）自体は変更しない（§7）
+  - **業務上の警告（Skip）は発生しない**。例外として、終了処理で JobRepository を読めなかった時だけ
+    警告終了（終了コード2）になりうる（詳細設計書 POINT-001 §3）。終了コード規約（0/2/1）自体は変更しない
+    （architecture.md §7）
 - **ジョブパラメータ**:
 
 | パラメータ名 | 型 | 必須 | 例 | 説明 |
@@ -227,7 +228,7 @@ SELECT point_grant_id, member_id, points, granted_date, expiry_date, #{targetDat
 | スケジュール（EventBridge） | EventBridge Scheduler で **日次 02:00** に起動し、`targetDate` に実行当日の日付を渡す（要件定義書 §4）。失効対象0件の日は正常終了（0件をエラーにしない） |
 | 依存フロー（Step Functions 要否） | 不要（単独ジョブ。先行・後続ジョブなし。要件定義書 §4） |
 | 失敗時の運用（通知先・リラン手順） | 終了コード1 を CloudWatch（終了コード・ログ）で検知する。原因（DB 接続断等）を除去後、**同一 `targetDate` でリスタート**する。トランザクションは全ロールバック済みのため部分適用の後始末は不要。数日リランできなかった場合も、次回実行（`expiry_date < targetDate`）で未失効分をまとめて回収できる（自己回復）。ただし**失効履歴の一意制約違反で失敗した場合はそのままリスタートしても再発する**ため、`point_expiry_history` に既存履歴を持つ付与が `status='1'`（有効）に戻っていないか等のデータ調査を先に行う。試走用途のため個別の通知先設計は行わない（要件定義書 §5・未確定 No.2） |
-| 終了コードと運用アクション | 0=正常（対象0件を含む） / 2=警告: **本ジョブでは発生しない**（Skip なし） / 1=異常: 原因除去後リスタート（architecture.md §7 の規約から変更しない） |
+| 終了コードと運用アクション | 0=正常（対象0件を含む） / 2=警告: Skip による警告は発生しない。例外として終了処理で JobRepository を読めなかった時だけなりうる（詳細設計書 POINT-001 §3） / 1=異常: 原因除去後リスタート（architecture.md §7 の規約から変更しない） |
 | 監視 | 終了コードによる監視のみ（要件定義書 §5）。ジョブ/Step の開始・終了・所要時間は共通リスナー（`LoggingJobExecutionListener` / `LoggingStepExecutionListener`）の構造化ログで確認する。**失効件数**は `contribution.incrementWriteCount(件数)` により `BATCH_STEP_EXECUTION.WRITE_COUNT`・共通リスナーのログ・Tasklet の業務ログのいずれからも確認できる（§2 参照） |
 
 ## 6. 確認事項（設計中に判明した要確認点）
@@ -248,3 +249,4 @@ SELECT point_grant_id, member_id, points, granted_date, expiry_date, #{targetDat
 | 2026-08-09 | 1.0 | 初版作成 |
 | 2026-08-09 | 1.1 | 設計レビュー指摘反映: 失効件数の確認手段を運用設計と統一（Tasklet の業務ログ。共通リスナーの `writeCount` は Tasklet では 0）、ジョブパラメータ不正の例外・検出タイミングを「未指定」と「型・書式不正」に分離、`(status, expiry_date)` インデックスの根拠を等値／範囲条件の順序で記述、失効履歴PKを `bigserial` → `GENERATED ALWAYS AS IDENTITY`（先例準拠）、パッケージ名の無番号化の根拠を明記、監査列と冪等性の関係を補足、一意制約違反時のリラン前調査を運用に追記、ポイント付与処理との同時実行時の扱いを追記 |
 | 2026-08-18 | 1.2 | コードレビュー指摘へのユーザー回答を反映: 失効件数を `contribution.incrementWriteCount(件数)` で `StepContribution` へも反映する方針に変更（従来の「Taskletの業務ログのみ・writeCountは0のまま」から更新。§2・§5 を修正） |
+| 2026-12-29 | 1.3 | Issue #147: §2 のエラー処理と §5 の「終了コードと運用アクション」を改訂し、終了処理で JobRepository を読めなかった時は終了コード2になりうることを反映（詳細は詳細設計書） |
