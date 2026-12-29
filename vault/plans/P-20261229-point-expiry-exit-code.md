@@ -13,7 +13,7 @@ status: approved
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | review | 1 | - | ポイント失効ジョブの文書を、JobRepository を読めない時の警告終了に合わせて改訂する | |
+| T-01 | done | 1 | - | ポイント失効ジョブの文書を、JobRepository を読めない時の警告終了に合わせて改訂する | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
