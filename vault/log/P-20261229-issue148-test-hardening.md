@@ -1,3 +1,5 @@
 - 2026-12-29 15:48 - draft→approved /plan による自動承認
 - 2026-12-29 15:48 T-01 todo→doing attempt=1
 - 2026-12-29 15:48 T-02 todo→doing attempt=1
+- 2026-12-29 15:52 T-01 worktree path=/home/claude/wt/t01 branch=worktree-agent-issue148-t01 plan_head=fec062454978b3e8b9b2673970f3fe2543db1c73
+- 2026-12-29 15:52 T-01 doing→review attempt=1 creator=opus
