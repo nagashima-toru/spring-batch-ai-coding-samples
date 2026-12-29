@@ -21,7 +21,7 @@ GitHub Issue #156 の残りの指摘を、項目4を除いて直す（前回は 
 | T-01 | done | 1 | - | sample05 の結合テストと CumulativeBusinessSkipPolicyTest が確かめたいことを確かめる | |
 | T-02 | done | 1 | - | PIT の説明と文書の技術スタックの版を実際に合わせる | |
 | T-03 | done | 1 | - | ResumeKeyCheckingItemReader のテストを足し PIT の対象に加える | |
-| T-04 | doing | 1 | T-01,T-02,T-03 | 計画の差分が `/code-review` を通過する | |
+| T-04 | todo | 0 | T-01,T-02,T-03 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある

@@ -12,3 +12,6 @@
 - 2026-12-29 17:12 T-02 review→done attempt=1 verifier=sonnet
 - 2026-12-29 17:12 T-03 review→done attempt=1 verifier=sonnet
 - 2026-12-29 17:12 T-04 todo→doing attempt=1
+- 2026-12-29 17:16 T-04 worktree path=/home/user/spring-batch-ai-coding-samples/.claude/worktrees/agent-a027fa362ade0c3c0 branch=worktree-agent-a027fa362ade0c3c0 plan_head=07585ffe2907b6d64154ea368c51151696a53264
+- 2026-12-29 17:16 T-04 doing→blocked attempt=1 creator=sonnet
+- 2026-12-29 18:19 T-04 blocked→todo 人の指示: /plan unblock P-20261229-issue156-test-hardening T-04
