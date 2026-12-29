@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | ジョブID / ジョブ名（Bean名） | ANNOUNCE-001 / announcementNotifyJob |
-| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.5 版） |
+| 入力（基本設計書） | docs/projects/announcement-notification/basic-design.md（1.6 版） |
 | ステータス | レビュー済み（2026-08-09 設計レビュー・コードレビュー指摘反映済み） |
 
 ## 1. ジョブ構成
@@ -115,8 +115,12 @@
 
 **警告終了（終了コード2）の判定**: 2つの独立したリスナーを**併用**する（設計レビューにより、`LoggingJobExecutionListener` を継承する実装は不採用とした。理由は下記【設計上の注意】参照）。
 
-- **共通 Bean `loggingJobExecutionListener`**（`batch-core` 提供、他ジョブと同一 Bean をそのまま使用）: 標準ログ出力＋ Skip 発生時（#1）の警告終了判定（既定挙動のまま）
+- **共通 Bean `loggingJobExecutionListener`**（`batch-core` 提供、他ジョブと同一 Bean をそのまま使用）: 標準ログ出力＋ Skip 発生時（#1）の警告終了判定（既定挙動のまま）。Skip の累計を読み込めない場合も警告終了にする（architecture.md §5.3）
 - **`RegionErrorWarningJobExecutionListener`**（新規、`JobExecutionListener` を直接実装。`LoggingJobExecutionListener` は継承しない）: `afterJob` で `JobRepository#getJobExecutions(JobInstance)` により同じ JobInstance の全実行を読み、`announcementNotify.02RegionCheckStep` の実行ごとの `ExecutionContext` の `regionErrorCount`（キーが無ければ0）を合計する。その際、件数を書いた実行の ID が自分の ID と一致する Step2 の実行だけを合計する（`regionErrorCountStepExecutionId` がその Step2 の実行自身の ID と一致するもの。一致しない実行の件数は前回の実行の件数の写しなので数えない。§5、Issue #141）。キーが無い実行（改修前に書かれたもの）は件数をそのまま数える（リリースをまたいだリスタートで警告を失わない側に倒す）。合計が1件以上かつ現在の `ExitStatus` が `COMPLETED`（＝異常終了ではない）であれば `BatchExitCodes.COMPLETED_WITH_WARNING` へ更新する（#3 のケース）。両リスナーとも Job の `.listener()` に追加する
+  - **読み込みが例外になった場合**（Issue #165。architecture.md §5.3）: `JobRepository` の読み込みが例外になったら、ERROR ログ（スタックトレースつき）「区域エラーの件数の読み込みに失敗しました」を出す。ジョブが完走（`COMPLETED`）し ExitStatus が既定の `COMPLETED` のままなら `COMPLETED_WITH_WARNING`（終了コード2）にする。業務が独自の ExitStatus を設定した場合は上書きしない。失敗したジョブの ExitStatus も変えない
+    - 理由: Spring Batch は `afterJob` の例外を握りつぶすため、例外を投げても正常終了のままになり、警告を失う
+    - **ログ**: 警告終了にする時の WARN ログは「区域エラーの件数を読み込めなかったため警告終了とします」
+    - **運用アクション**: ERROR ログで原因を確かめ、`app.announcement` の `status='9'` のお知らせの有無を確認する。ジョブは完走しているためリスタートはしない
 
 【設計上の注意（不採用案とその理由）】: 当初 `LoggingJobExecutionListener` を継承した専用リスナーで `isWarning()` をオーバーライドする案を検討したが、以下の理由で不採用とした。
 - 本プロジェクトは Uber-jar 方式（architecture.md §1.2）で全ジョブ Config が単一 Spring コンテキストに同居する。`batch-core` の共通 Bean `loggingJobExecutionListener()` は `@ConditionalOnMissingBean`（戻り値型 `LoggingJobExecutionListener`）で定義されており、そのサブクラスの Bean が先に登録されると「型一致する Bean が既に存在する」と判定され、共通 Bean が登録されなくなる。結果、他の全サンプルジョブの `loggingJobExecutionListener` 型注入が解決できずアプリ全体が起動不能になるおそれがある。継承ではなく独立クラスとして実装することでこの型衝突を回避する
@@ -156,6 +160,9 @@
   Spring Batch はコミットに失敗すると、メモリ上の `ExecutionContext` と version をコミット前（チャンクの処理前）の値に戻す。実際はロールバックしていた時は、件数も ID も保存されず、リスタートの Step2 が改めて数える。
   実際はコミット済みだった時は、コミットした件数と ID が残り（戻した値での上書きは version が合わず楽観ロックで止まる）、リスタートの Step2 は残りだけを数える。結合テスト（`AnnouncementNotifyRegionCheckCommitFailureIT`）で確かめた
   この時、ジョブの実行は `UNKNOWN`、Step2 の実行は `UNKNOWN`（実際はロールバックしていた時）か `STARTED`（実際はコミット済みだった時）で残る。是正手順は、完了していない Step の実行（`batch.batch_step_execution` の `status` が `COMPLETED` 以外の行）とジョブの実行（`batch.batch_job_execution` の行）の `status`・`exit_code` を `FAILED`、`end_time` を現在時刻に直し（どちらの表も、是正する実行の `job_execution_id` の行に限る）、同一パラメータでリスタートする（同じ結合テストで確かめた手順）
+  - **メタデータの保存も失敗し、ジョブの実行が `STARTED` のまま残った場合**: `STARTED` の行だけでは、残骸か動いている実行かを見分けられない。先に、その実行のプロセスが止まっていることを ORDER-001 §5（`docs/projects/order-daily-sales/detail-design/ORDER-001.md` のプロセス強制終了後のリラン）の手順1・2で確かめる（ジョブ名を `announcementNotifyJob` に読み替える）。止まっていることを確かめられないうちは是正しない
+    - 是正する行の範囲と値は、上の是正手順と同じ（`COMPLETED` 以外の Step の実行とジョブの実行を `FAILED` にする）
+    - 残っている間は、二重起動防止（`DuplicateRunPreventingJobExecutionListener`）により以後の起動が失敗する（POINT-001 §5 と同じ）
 - **検証（TLA+）**: 本ジョブは区域エラーの件数を Step2 から Job の終了処理へ持ち越し、Step3 は続きから再開するため、
   architecture.md §6.4 の対象
   - 警告: `docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla`。区域エラーがあれば終了コードが
@@ -167,7 +174,7 @@
     件数の写しで始まりコミット前に落ちる場合も入っている
   - ログの件数（Issue #141）: 警告で終わった時のログの件数が実際の件数と等しいこと（LoggedCountExact）を確かめた。件数を書いた実行を区別しない形（MC_region_dup）では LoggedCountExact に違反し（区域エラーの件数を二重に数える）、今の形（MC_region_fix）と MC_region_none では違反しない
   - あわせて、警告で終わるのは区域エラーにしたお知らせがある時だけ（NoFalseWarn）であることを、区域エラーがある構成
-    （MC_region_fix）と無い構成（MC_region_none）で確かめた
+    （MC_region_fix）と無い構成（MC_region_none）で確かめた。`JobRepository` の読み込みが例外になる場合はモデルに入れていない（その時は区域エラーが無くても警告終了になる）
   - Step3 の再開: `docs/tla/restart-resume/` の MC_ann（照合なしでは対象の減少で取りこぼす）と MC_ann_keycheck
     （`ResumeKeyCheckingItemReader` の照合ありでは取りこぼさない）
   - 構成ごとの内容は `docs/tla/README.md` §4.2・§4.4
@@ -187,7 +194,8 @@
 - **冪等性・リラン**: 同一お知らせに対してジョブを再実行（または Step3 途中失敗からのリスタート）しても `app.mail_send` に重複行が登録されないこと
 - **リスタート時の警告判定（重要・回帰確認）**: Step2 で区域展開不能が発生し正常に完走した後、Step3 または Step4 を意図的に失敗させて同一 `scheduledTime` でリスタートし、最終的に完走した際の終了コードが **2（警告）のまま維持される**こと（Step2 が再実行されず、`regionErrorCount` を Step2 の `ExecutionContext` から読むことの確認。設計レビューで判明した不具合の再発防止。Job レベル `ExecutionContext` に件数が無い（Step2 の直後にプロセスが落ちた）状態からリスタートしても警告が維持されること。Issue #136）
 - **リスタート時の区域エラーの件数（回帰確認）**: Step2 が件数をコミットした後、完了の記録の前に落ちた実行を是正してリスタートし、リスタートの Step2 が件数をコミットする前に失敗し、もう一度リスタートして完走した場合に、終了コードが2で、区域エラーの件数がログに実際の件数で出ること（Issue #141）
-- **Step2 のコミット結果が不明な場合（Issue #143）**: Step2 のコミットが例外で終わり、実際はロールバックしていた場合と実際はコミット済みだった場合のどちらも、残った実行を是正して（§5）同一パラメータでリスタートすると完走し、終了コードが2で、区域エラーの件数がログに実際の件数で出ること
+- **Step2 のコミット結果が不明な場合（Issue #143）**: Step2 のコミットが例外で終わり、実際はロールバックしていた場合と実際はコミット済みだった場合のどちらも、残った実行を次の定期実行より前に是正して（§5。先に次の定期実行が動くと `処理中` の残りも対象に含める。§5 の「リスタートしない場合の自己回復」）同一パラメータでリスタートすると完走し、終了コードが2で、区域エラーの件数がログに実際の件数で出ること
+- **区域エラーの件数の読み込み失敗（Issue #165）**: ジョブの終了処理で `JobRepository` の読み込みが例外になった場合に、完走したジョブが警告終了（終了コード2）し、ERROR ログと WARN ログ（§3）が出ること。業務が独自の ExitStatus を設定した場合と失敗したジョブの ExitStatus は上書きしないこと
 - **Skip 上限の累計（Issue #128）**: Step3 のコミット済みチャンクで Skip した後、上限超過で失敗した実行を同一 `scheduledTime` で
   リスタートした場合、前回の Skip 件数を引き継いで上限を判定し、累計が上限を超えればリスタートも異常終了（1）すること
 - **アプリケーションコンテキストの健全性**: 本ジョブ追加後も `SpringBootTest` で全ジョブ Config を含むコンテキストが正常に起動し、他サンプルジョブ（sample01〜09）が `loggingJobExecutionListener` を問題なく注入できること（Bean型衝突の再発防止）
@@ -205,3 +213,4 @@
 | 2026-12-17 | - | Issue #141: 区域エラーの件数を二重に数えない。Step2 は件数と一緒に件数を書いた実行の ID（`regionErrorCountStepExecutionId`）を記録し、`RegionErrorWarningJobExecutionListener` は ID が一致する実行の件数だけを合計する（キーが無い改修前の実行は件数をそのまま数える）。警告の判定とログの文言は変えない（§2・§3・§5・§6）。§5 の検証（TLA+）に LoggedCountExact と MC_region_dup の結果を追記 |
 | 2026-12-29 | - | Issue #143: Step2 のコミット結果が不明でも区域エラーの件数を二重に数えないことと、その理由を追記（§5）。処理は変えない |
 | 2026-12-29 | - | Issue #159: Step2 のコミット結果が不明な場合の是正手順（§5）とテスト観点（§6）を追記。処理は変えない |
+| 2026-12-29 | - | Issue #165: 区域エラーの件数を `JobRepository` から読み込めなかった場合も警告終了とする（§3・§5・§6）。基本設計書 1.6 版への追従。Issue #169: 是正手順に、ジョブの実行が `STARTED` のまま残った場合を追記し（§5）、テスト観点に次の定期実行より前に是正する前提を追記（§6） |
