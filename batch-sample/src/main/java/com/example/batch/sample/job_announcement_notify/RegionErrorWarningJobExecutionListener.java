@@ -37,6 +37,11 @@ import com.example.batch.core.execution.BatchExitCodes;
  * 「件数を書いた StepExecution の ID」がその Step2 の実行自身の ID と一致するものだけを合計する。ID のキーが無い
  * 実行（改修前のコードが書いたもの）は、リリースをまたいだリスタートで警告を失わないよう件数をそのまま数える
  * （詳細設計書 §3・§5、Issue #141）。</p>
+ *
+ * <p><b>読み込みが例外になった場合:</b> {@link JobRepository} の読み込みが例外になったら ERROR 出力し、
+ * 完走したジョブは件数が分からないため警告終了とする。例外は投げ直さない（Spring Batch は {@code afterJob} の例外を
+ * 握りつぶすため、投げても正常終了のままになる）。業務が独自の ExitStatus を設定した場合と失敗したジョブでは、
+ * 読み込み自体をしないため ExitStatus は変わらない（詳細設計書 §3、Issue #165）。</p>
  */
 public class RegionErrorWarningJobExecutionListener implements JobExecutionListener {
 
@@ -60,7 +65,16 @@ public class RegionErrorWarningJobExecutionListener implements JobExecutionListe
                 || !ExitStatus.COMPLETED.getExitCode().equals(jobExecution.getExitStatus().getExitCode())) {
             return;
         }
-        int regionErrorCount = regionErrorCount(jobExecution);
+        int regionErrorCount;
+        try {
+            regionErrorCount = regionErrorCount(jobExecution);
+        } catch (RuntimeException e) {
+            log.error("区域エラーの件数の読み込みに失敗しました: jobName={} executionId={}",
+                    jobExecution.getJobInstance().getJobName(), jobExecution.getId(), e);
+            jobExecution.setExitStatus(BatchExitCodes.COMPLETED_WITH_WARNING);
+            log.warn("区域エラーの件数を読み込めなかったため警告終了とします");
+            return;
+        }
         if (regionErrorCount > 0) {
             jobExecution.setExitStatus(BatchExitCodes.COMPLETED_WITH_WARNING);
             log.warn("区域展開不能のお知らせが発生したため警告終了とします: regionErrorCount={}", regionErrorCount);
