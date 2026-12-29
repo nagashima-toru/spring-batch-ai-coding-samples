@@ -1,0 +1,41 @@
+{
+  "task": "P-20261229-issue156-test-hardening/T-04",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 18:24",
+  "criteria": [
+    {
+      "text": "`/code-review` で計画の差分に致命的な指摘が残っていない（`vault/rules/verifier/code-review.md` に従って判定する）",
+      "ok": true,
+      "note": "Skill `code-review` を実行（対象 worktree、`git diff --merge-base main`、計画一式4種を除く7ファイル、HEAD 93f01d9）。参照ルール: vault/rules/verifier/code-review.md。件数: 差分内の [Must] 0件 / [Should]以下 1件（docs/development-guide.md:320 の nit: killingTests に出ない理由に targetTests 未登録が無い） / [Ask] 0件 / 差分外 1件。差分外の指摘はソースを読んで経路を確認した。対象外（既存コード）: batch-core/src/main/java/com/example/batch/core/item/ResumeKeyCheckingItemReader.java の open()/update()（指摘行 243 付近）。業務キーを持つ再開位置から再開すると savedAnchorKey が無く anchorKey が null になり、次の要素がキー無しのままコミットするとアンカーが保存されない。再度のリスタートで入力が変わっていても検知できず、要素を読まないまま正常終了し得る（例: [1,2,\"\",3,\"\"] で位置2、位置3とコミットし、入力を [\"\",3,\"\"] に変えると \"3\" が未処理）。計画の差分は src/main を変えていない。タスク票「決定済み」により本体は直さず、Issue に起票して PR に書く"
+    },
+    {
+      "text": "`./mvnw clean verify 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify`（出力をログに保存して grep） / 出力: 終了コード0、該当行数 1（BUILD SUCCESS）。併せて vault/rules/verifier/build-verification.md により `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false` と `./mvnw clean verify -DskipITs -pl batch-core` も実行し、どちらも終了コード0・BUILD SUCCESS"
+    },
+    {
+      "text": "上のビルドの後、`grep -c 'Tests run: 16, Failures: 0, Errors: 0' batch-sample/target/failsafe-reports/com.example.batch.sample.job05_api_import.Sample05ApiImportJobIT.txt` が `1`",
+      "ok": true,
+      "note": "上の `./mvnw clean verify` の直後にレポートを退避し（後続の clean で消えるため）、退避したファイルに同じ grep -c を実行 / 出力: 1（Tests run: 16, Failures: 0, Errors: 0, Skipped: 0）"
+    },
+    {
+      "text": "`./mvnw -B clean test-compile -Ppit -pl batch-core org.pitest:pitest-maven:mutationCoverage 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 左のとおり（出力をログに保存して grep） / 出力: 終了コード0、該当行数 1（BUILD SUCCESS）"
+    },
+    {
+      "text": "上の PIT の後、`grep -c 'detected=.true.*item.ResumeKeyCheckingItemReader.*mutatedClass' batch-core/target/pit-reports/mutations.xml` が `77` 以上",
+      "ok": true,
+      "note": "実行コマンド: 左のとおり / 出力: 77"
+    },
+    {
+      "text": "`git grep -n -e 'Spring Boot 4\\.1' -e 'Spring Boot 4\\.2\\.0' -e 'Spring Batch 6\\.0' -e 'Spring Batch 6\\.1\\.0' -- '*.md' ':!docs/projects/order-daily-sales/detail-design/ORDER-001.md' ':!vault'` の出力が空",
+      "ok": true,
+      "note": "実行コマンド: 左のとおり（worktree 内） / 出力: 空（git grep の終了コード1）"
+    }
+  ],
+  "reasons": [
+    "対象外（既存コード）: batch-core/src/main/java/com/example/batch/core/item/ResumeKeyCheckingItemReader.java の open()/update()（指摘行 243 付近）。業務キーを持つ再開位置から再開すると savedAnchorKey が無く anchorKey が null になり、次の要素がキー無しのままコミットするとアンカーが保存されない。再度のリスタートで入力が変わっていても検知できず、要素を読まないまま正常終了し得る（例: [1,2,\"\",3,\"\"] で位置2、位置3とコミットし、入力を [\"\",3,\"\"] に変えると \"3\" が未処理）。計画の差分は src/main を変えていない。タスク票「決定済み」により本体は直さず、Issue に起票して PR に書く"
+  ]
+}
