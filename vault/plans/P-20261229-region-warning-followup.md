@@ -20,7 +20,7 @@ status: approved
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | doing | 1 | - | Issue #144 の後追い4件（テストの前提の確認・定数化・TLA+ の注記・PR 番号）を直す | |
+| T-01 | review | 1 | - | Issue #144 の後追い4件（テストの前提の確認・定数化・TLA+ の注記・PR 番号）を直す | |
 | T-02 | review | 1 | - | Step2 のコミット結果が不明な場合の結合テスト2件と詳細設計書の追記（Issue #143） | |
 | T-03 | todo | 0 | T-01,T-02 | 計画の差分が `/code-review` を通過する | |
 
