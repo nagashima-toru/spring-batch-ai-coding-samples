@@ -6,3 +6,4 @@
 - 2026-12-29 17:00 T-02 todo→doing attempt=1
 - 2026-12-29 17:02 T-02 worktree path=/home/user/spring-batch-ai-coding-samples/.claude/worktrees/agent-a1461c0f788e28ec6 branch=worktree-agent-a1461c0f788e28ec6 plan_head=ac3124ebfffed838cf03d5eba419abbe65dc465a
 - 2026-12-29 17:02 T-02 doing→review attempt=1 creator=sonnet
+- 2026-12-29 17:05 T-02 review→blocked attempt=1 verifier=sonnet 人の判断が必要
