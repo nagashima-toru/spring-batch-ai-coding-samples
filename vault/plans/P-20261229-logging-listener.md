@@ -1,6 +1,6 @@
 ---
 id: P-20261229-logging-listener
-status: approved
+status: done
 ---
 # ゴール
 Issue #147（`LoggingJobExecutionListener` の afterJob の例外・二重読み込み・コンストラクタ変更の移行）と、Issue #156 の項目4（失敗原因を ERROR ログに出す分岐の単体テスト追加）に対応する。
