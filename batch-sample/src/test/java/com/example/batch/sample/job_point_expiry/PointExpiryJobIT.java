@@ -186,7 +186,8 @@ class PointExpiryJobIT extends AbstractJobIT {
         JobExecution execution = jobOperator.start(job, parameters(TARGET_DATE));
 
         assertThat(execution.getStatus()).isEqualTo(BatchStatus.FAILED);
-        // 終了コード1（異常）となり、警告終了（COMPLETED_WITH_WARNING＝終了コード2）は発生しない（詳細設計書§3）
+        // 終了コード1（異常）となる。警告終了になりうるのは、完走したジョブで Skip の累計を読み込めなかった時だけで、
+        // 失敗したジョブは警告終了にしない（詳細設計書§3）
         assertThat(execution.getExitStatus().getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
         // 文全体がロールバックされているため、本来失効するはずだった付与1も更新されていない
         assertThat(grantStatus(1)).isEqualTo("1");
