@@ -200,7 +200,7 @@ blind/ の仕様とコメントはブラインド試験の原文として英語�
 | #135 | 再開位置より前の入力が増減すると読み飛ばす | restart-resume | PR #137 |
 | #136 | Step2 の直後に落ちると警告が出ない | announcement-notification | PR #137 |
 | #138・#139 | Skip 累計・sample05 の件数が Job の `ExecutionContext` にあり、#136 と同じ窓がある | restart-resume（直す前の形の MC_skip_warn_jobec・MC_count_read_window_jobec・MC_count_api_window_jobec で違反を確かめ、直した形の MC_skip_warn・MC_count_read_window・MC_count_api_window で違反なしを確かめる（判定は実行ごとの Step の `ExecutionContext` から実装と同じ選び方で選んだ値で行い、選び方を誤らせると違反が出ることも確かめた。§4.2）。#136 の直し方を広げてコードを読んで見つけ、後から仕様で違反を確かめた） | Issue #138・#139 の PR |
-| #141 | Step2 の再実行がコミット前に落ちると、区域エラーの件数を二重に数える（ログの件数だけ。終了コードは正しい） | announcement-notification（MC_region_dup。PR #142 の `/code-review` で見つけ、後から仕様で違反を確かめた） | Issue #141 の PR |
+| #141 | Step2 の再実行がコミット前に落ちると、区域エラーの件数を二重に数える（ログの件数だけ。終了コードは正しい） | announcement-notification（MC_region_dup。PR #142 の `/code-review` で見つけ、後から仕様で違反を確かめた） | PR #145 |
 
 ## 6. 限界
 

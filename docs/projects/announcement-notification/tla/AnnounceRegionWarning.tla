@@ -40,8 +40,9 @@
 (* ID が自分の ID と一致する Step2 の実行の件数だけを合計する（写しを数えな   *)
 (* い）。StoreInStep = FALSE の時は使わない。                                *)
 (***************************************************************************)
-\* 実装: AnnouncementRegionCheckTasklet（putInt で上書き）・RegionErrorWarningJobExecutionListener
-\* （JobRepository#getJobExecutions で全実行の Step2 の件数を合計）。詳細設計書 ANNOUNCE-001 §3・§5 を参照。
+\* 実装: AnnouncementRegionCheckTasklet（件数を putInt で上書きし、件数を書いた実行の ID を putLong で記録）・
+\* RegionErrorWarningJobExecutionListener（JobRepository#getJobExecutions で全実行の Step2 を読み、ID が自分と
+\* 一致する実行の件数だけを合計。CheckOwner = TRUE に対応）。詳細設計書 ANNOUNCE-001 §3・§5 を参照。
 EXTENDS Naturals
 
 CONSTANTS
