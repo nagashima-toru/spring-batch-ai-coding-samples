@@ -14,7 +14,7 @@ verifier が「人の判断が必要」を付けた PASS で blocked にした�
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | todo | 0 | - | transition.py の todo→doing で前回の verdict を削除する | |
+| T-01 | doing | 1 | - | transition.py の todo→doing で前回の verdict を削除する | |
 | T-02 | todo | 0 | T-01 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
