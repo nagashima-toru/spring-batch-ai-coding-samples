@@ -1,6 +1,6 @@
 ---
 id: P-20261229-resume-anchor
-status: approved
+status: done
 ---
 # ゴール
 Issue #161 を直す。batch-core の `ResumeKeyCheckingItemReader` が2回目以降のリスタートでアンカーを失い、行を読み飛ばしうる不具合を、回帰テストを先に書いて直し、TLA+ の仕様でも直す前の違反と直した後の違反なしを確かめられるようにする。
