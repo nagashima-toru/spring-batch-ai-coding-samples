@@ -2385,6 +2385,47 @@ expect_eq "(transition) 22 --no-model で log 行にモデルが付かず補足�
   "$(tr_lastlog | grep -c ' T-04 doing→review attempt=1 中断から再開$')"
 expect_eq "(transition) 22 終了コードは 0" "0" "$TR_RC"
 
+# transition-stale: todo→doing で前回の verdict を削除する（フェーズ2の経路）
+tr_vrel() { echo "vault/verdicts/P-TEST/$1.json"; }
+tr_verdict() { # $1=id（attempt=1 の PASS を未追跡で置く）
+  printf '{"task":"P-TEST/%s","attempt":1,"result":"PASS","checked_at":"2026-01-01 00:00","criteria":[{"text":"基準","ok":true,"note":"実行コマンド: x / 出力: y"}],"reasons":[]}\n' "$1" > "$TR/$(tr_vrel "$1")"
+}
+tr_exists() { [ -f "$TR/$(tr_vrel "$1")" ] && echo yes || echo no; }
+tr_files() { git -C "$TR" show --name-only --format= HEAD | sort | tr '\n' ' ' | sed 's/ $//'; }
+
+tr_setup std; tr_verdict T-01; tr_run P-TEST T-01 doing
+expect_eq "(transition-stale) 01 未追跡の前回の PASS は todo→doing で消え、コミットは計画票と log だけ" \
+  "0 no vault/log/P-TEST.md vault/plans/P-TEST.md" "$TR_RC $(tr_exists T-01) $(tr_files)"
+
+tr_setup std; tr_verdict T-01; git -C "$TR" add -- "$(tr_vrel T-01)"; git -C "$TR" commit -q -m "前回の verdict"
+tr_run P-TEST T-01 doing
+expect_eq "(transition-stale) 02 HEAD にある verdict は同じ遷移のコミットで削除される" "0 1 1 no 0" \
+  "$TR_RC $TR_NEW $(git -C "$TR" show --name-status --format= HEAD | grep -c "^D.$(tr_vrel T-01)\$") $(tr_exists T-01) $(git -C "$TR" status --porcelain -- "$(tr_vrel T-01)" | wc -l | tr -d ' ')"
+
+tr_setup std; tr_verdict T-01; tr_verdict T-02; tr_run P-TEST T-01,T-02 doing
+expect_eq "(transition-stale) 03 複数 id は渡した id の verdict だけが消える" "0 no no yes" \
+  "$TR_RC $(tr_exists T-01) $(tr_exists T-02) $(tr_exists T-06)"
+
+tr_setup std; tr_verdict T-01; tr_run P-TEST T-01 doing; tr_run P-TEST T-01 review; tr_run P-TEST T-01 done
+expect_eq "(transition-stale) 04 新しい verdict が無ければ前回の PASS では done にできない" "1 1" \
+  "$TR_RC $(tr_row T-01 | grep -c '^| T-01 | review | 1 |')"
+
+tr_setup std; tr_verdict T-01; tr_run P-TEST T-01 doing; tr_run P-TEST T-01 review; tr_verdict T-01; tr_run P-TEST T-01 done
+expect_eq "(transition-stale) 05 新しい PASS を書けば done になり verdict がコミットに入る" "0 1" \
+  "$TR_RC $(git -C "$TR" show --name-only --format= HEAD | grep -c "^$(tr_vrel T-01)\$")"
+
+tr_setup draft; tr_verdict T-01; tr_run P-TEST T-01 doing
+expect_eq "(transition-stale) 06 拒否される遷移では verdict が残る" "1 yes" "$TR_RC $(tr_exists T-01)"
+
+tr_setup std; tr_verdict T-01; git -C "$TR" add -- "$(tr_vrel T-01)"; git -C "$TR" commit -q -m "前回の verdict"
+tr_verdict T-02
+cp "$TR/$(tr_vrel T-01)" "$TMP/tr_v1.before"; cp "$TR/$(tr_vrel T-02)" "$TMP/tr_v2.before"
+printf '#!/bin/sh\nexit 1\n' > "$TR/.git/hooks/pre-commit"; chmod +x "$TR/.git/hooks/pre-commit"
+git -C "$TR" config core.hooksPath .git/hooks
+tr_run P-TEST T-01,T-02 doing
+expect_eq "(transition-stale) 07 状態のコミットに失敗したら verdict の中身が元に戻る" "1 0 same same " \
+  "$TR_RC $TR_NEW $(cmp -s "$TMP/tr_v1.before" "$TR/$(tr_vrel T-01)" && echo same || echo diff) $(cmp -s "$TMP/tr_v2.before" "$TR/$(tr_vrel T-02)" && echo same || echo diff) $(git -C "$TR" diff --cached --name-only)"
+
 echo
 echo "== diff_gate.py（D-012 フェーズ3） =="
 DG="$TMP/dg"
@@ -2912,6 +2953,33 @@ expect_eq "(transition-wt) 25 件名に複数 id のある done のコミット�
 expect_eq "(transition-wt) 25 同じコミットが T-02 の行に出る" "| T-02 | B | $TW_HA | - |" "$(echo "$TW_PB" | grep '^| T-02 |')"
 expect_eq "(transition-wt) 25 従来の件名のコミットが T-03 の行に出る" "| T-03 | C | $TW_HB | - |" "$(echo "$TW_PB" | grep '^| T-03 |')"
 expect_eq "(transition-wt) 25 done のコミットが無いタスクの行は -" "| T-04 | D | - | - |" "$(echo "$TW_PB" | grep '^| T-04 |')"
+
+# transition-stale: todo→doing で前回の verdict を削除する（worktree の経路）
+TW_VREL="vault/verdicts/P-TEST/T-01.json"
+
+tw_setup todo 0; tw_rec; tw_mod; tw_verdict PASS 1
+mkdir -p "$TWW/vault/verdicts/P-TEST"; cp "$TWR/$TW_VREL" "$TWW/$TW_VREL"
+tw_run P-TEST T-01 doing --resume-worktree
+expect_eq "(transition-stale) 08 引き継ぎはメイン側と worktree 側の未追跡の verdict を消し、収集コミットに入れない" "0 no no 1 0" \
+  "$TW_RC $([ -f "$TWR/$TW_VREL" ] && echo yes || echo no) $([ -f "$TWW/$TW_VREL" ] && echo yes || echo no) $(git -C "$TWR" log --format=%s "$TWB" | grep -c '^P-TEST/T-01: creator 成果物をオーケストレーターが収集$') $(git -C "$TWR" log --name-only --format= "$TW_PH..$TWB" | grep -c "^$TW_VREL\$")"
+
+tw_setup todo 0; tw_mod; tw_commit
+echo other > "$TWR/src/ok.txt"; git -C "$TWR" add -A; git -C "$TWR" commit -q -m "計画ブランチ側の変更"
+tw_rec; tw_verdict PASS 1
+tw_run P-TEST T-01 doing --resume-worktree
+expect_eq "(transition-stale) 09 引き継げない（終了コード 5）時はメイン側の verdict が残る" "5 yes" \
+  "$TW_RC $([ -f "$TWR/$TW_VREL" ] && echo yes || echo no)"
+
+tw_setup review 1; tw_mod; tw_commit; tw_verdict FAIL 1
+tw_run P-TEST T-01 doing --worktree "$TWW" --branch "$TWB"
+expect_eq "(transition-stale) 10 review→doing の再試行では FAIL の verdict が残る" "3 yes" \
+  "$TW_RC $([ -f "$TWR/$TW_VREL" ] && echo yes || echo no)"
+
+tw_setup todo 0; tw_verdict PASS 1
+tw_run P-TEST T-01 doing
+TW_SG="$(printf '{"hook_event_name":"Stop"}' | CLAUDE_PROJECT_DIR="$TWR" python3 "$ROOT/.claude/hooks/stop_gate.py")"
+expect_eq "(transition-stale) 11 doing にした後の stop_gate は前回の PASS で done を促さない" "0 0 1" \
+  "$TW_RC $(echo "$TW_SG" | grep -c 'status を done にし') $(echo "$TW_SG" | grep -c 'verdict が無い')"
 
 # --- スキルの記述の検査 ---
 RUN_SKILL="$ROOT/.claude/skills/run/SKILL.md"
