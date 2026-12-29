@@ -1,0 +1,15 @@
+{
+  "task": "P-20261229-issue156-test-hardening/T-02",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 17:10",
+  "criteria": [
+    {"text": "§5.6 に `succeedingTests` の説明と取り違えの注意がある（`grep -c '名前でファイル全体を検索すると取り違える' docs/development-guide.md` が `1`）", "ok": true, "note": "実行コマンド: `grep -c '名前でファイル全体を検索すると取り違える' docs/development-guide.md` / 出力: 1。該当は319行で §5.6（308行の見出し以降、§6 より前）にあり、`succeedingTests` の説明と「`killingTests` の中だけを見る」が書かれている"},
+    {"text": "§5.6 に、中身のあるテストでも `killingTests` に出てこない理由が、「決定済み」の3つとも書いてある（本文を読んで確かめる）", "ok": true, "note": "確認方法: `git diff --merge-base main -- docs/development-guide.md` の本文を読んだ / 3つ（PIT に壊す方法が無い、余計なことをしないことを守るテスト（例つき）、`pit` プロファイルの `targetClasses` に入っていない）がすべてあり、「出てこないことだけを理由に消さない」もある"},
+    {"text": "`grep -c 'Spring Boot 4.2.1 / Spring Batch 6.1.1' CLAUDE.md` が `1` で、`./mvnw -q -N help:evaluate -Dexpression=spring-batch.version -DforceStdout` の出力の最後の行が `6.1.1`", "ok": true, "note": "実行コマンド: 左の2つを対象 worktree で実行 / 出力: grep は 1、help:evaluate の最後の行は 6.1.1。pom.xml の spring-boot-starter-parent は 4.2.1"},
+    {"text": "`grep -c 'Spring Boot 4.2 / Spring Batch 6.1 /' README.md` が `1`", "ok": true, "note": "実行コマンド: `grep -c 'Spring Boot 4.2 / Spring Batch 6.1 /' README.md` / 出力: 1"},
+    {"text": "古い版の記述がリポジトリの Markdown に残っていない（`git grep -n -e 'Spring Boot 4\\.1' -e 'Spring Boot 4\\.2\\.0' -e 'Spring Batch 6\\.0' -e 'Spring Batch 6\\.1\\.0' -- '*.md' ':!docs/projects/order-daily-sales/detail-design/ORDER-001.md' ':!vault'` の出力が空）", "ok": true, "note": "実行コマンド: 左の git grep / 出力: 空。表記ゆれを含む `git grep -E '(Boot|Batch)[ -]?(v)?(4\\.1|4\\.2\\.0|6\\.0|6\\.1\\.0)'` でも、残るのは除外指定の ORDER-001.md:339 のみ"},
+    {"text": "`bash scripts/smoke.sh 2>&1 | grep -c '^  ok   (ref-1) '` が `1`", "ok": true, "note": "実行コマンド: `bash scripts/smoke.sh 2>&1 | grep -c '^  ok   (ref-1) '` / 出力: 1"}
+  ],
+  "reasons": []
+}
