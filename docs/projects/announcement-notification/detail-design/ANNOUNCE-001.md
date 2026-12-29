@@ -155,7 +155,7 @@
 - **Step2 のコミット結果が不明な場合（Issue #143）**: コミットが例外で終わり結果が分からない場合も、是正してリスタートした後のログの件数は実際の件数と等しい（二重に数えない）。
   Spring Batch はコミットに失敗すると、メモリ上の `ExecutionContext` と version をコミット前（チャンクの処理前）の値に戻す。実際はロールバックしていた時は、件数も ID も保存されず、リスタートの Step2 が改めて数える。
   実際はコミット済みだった時は、コミットした件数と ID が残り（戻した値での上書きは version が合わず楽観ロックで止まる）、リスタートの Step2 は残りだけを数える。結合テスト（`AnnouncementNotifyRegionCheckCommitFailureIT`）で確かめた
-  この時、ジョブの実行は `UNKNOWN`、Step2 の実行は `UNKNOWN`（実際はロールバックしていた時）か `STARTED`（実際はコミット済みだった時）で残る。是正手順は、完了していない Step の実行（`batch.batch_step_execution` の `status` が `COMPLETED` 以外の行）とジョブの実行（`batch.batch_job_execution` の行）の `status`・`exit_code` を `FAILED`、`end_time` を現在時刻に直し、同一パラメータでリスタートする（同じ結合テストで確かめた手順）
+  この時、ジョブの実行は `UNKNOWN`、Step2 の実行は `UNKNOWN`（実際はロールバックしていた時）か `STARTED`（実際はコミット済みだった時）で残る。是正手順は、完了していない Step の実行（`batch.batch_step_execution` の `status` が `COMPLETED` 以外の行）とジョブの実行（`batch.batch_job_execution` の行）の `status`・`exit_code` を `FAILED`、`end_time` を現在時刻に直し（どちらの表も、是正する実行の `job_execution_id` の行に限る）、同一パラメータでリスタートする（同じ結合テストで確かめた手順）
 - **検証（TLA+）**: 本ジョブは区域エラーの件数を Step2 から Job の終了処理へ持ち越し、Step3 は続きから再開するため、
   architecture.md §6.4 の対象
   - 警告: `docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla`。区域エラーがあれば終了コードが
