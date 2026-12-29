@@ -1,6 +1,6 @@
 ---
 id: P-20261229-point-expiry-exit-code
-status: approved
+status: done
 ---
 # ゴール
 ポイント失効ジョブ（`pointExpiryJob`）の文書（`docs/projects/member-point-expiry/`）を、#147 の変更（Skip 累計を JobRepository から読めない時、完走したジョブを警告終了＝終了コード2にする）に合わせて改訂する。
