@@ -1,6 +1,6 @@
 ---
 id: P-20261229-stale-verdict
-status: approved
+status: done
 ---
 # ゴール
 再着手したタスクが前回の PASS の verdict で done にできないようにする（GitHub Issue #167）
