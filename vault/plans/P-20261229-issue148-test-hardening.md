@@ -20,8 +20,8 @@ Issue #148 の受け入れ条件と担当：
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | todo | 0 | - | 結合テストで Step の完了直後に落ちる窓を再現する | |
-| T-02 | todo | 0 | - | PIT の `pit` プロファイルを batch-core に足す | |
+| T-01 | doing | 1 | - | 結合テストで Step の完了直後に落ちる窓を再現する | |
+| T-02 | doing | 1 | - | PIT の `pit` プロファイルを batch-core に足す | |
 | T-03 | todo | 0 | T-02 | Skip 累計の単体テストを補強し、2件のテスト名を直す | |
 | T-04 | todo | 0 | T-01,T-02,T-03 | 計画の差分が `/code-review` を通過する | |
 
