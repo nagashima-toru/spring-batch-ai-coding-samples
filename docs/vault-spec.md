@@ -8,7 +8,7 @@
 |---|---|
 | `vault/plans/<計画ID>.md` | 計画票（テンプレート：`vault/templates/plan.md`）。**タスクの状態の正本**。キューと呼ぶのはこの票のタスク表のこと |
 | `vault/tasks/<計画ID>/T-01.md` | タスク票（テンプレート：`vault/templates/task.md`） |
-| `vault/verdicts/<計画ID>/T-01.json` | 検証結果。最新のみ、上書き |
+| `vault/verdicts/<計画ID>/T-01.json` | 検証結果。最新のみ、上書き。`todo→doing` で前回の verdict を削除する（2節） |
 | `vault/log/<計画ID>.md` | その計画の追記専用ログ |
 | `vault/designs/D-<YYYYMMDD>-<スラッグ>.md` | 設計文書（テンプレート：`vault/templates/design.md`）。`/plan` に渡す前の下ごしらえ。最終フェーズで削除する（13節） |
 | `vault/harness-improvements/<計画ID>.md` | run の振り返り（`.claude/skills/run/SKILL.md` 手順8）で issue の起票に失敗した時の改善提案。提案に対応した計画が、その計画の中で削除する。5状態遷移の対象ではない |
@@ -60,7 +60,8 @@
 `python3 scripts/transition.py <計画ID> <id>[,<id>...] <遷移先> [--question <文> | --question-file <パス>] [--note <補足>] [--no-model]`
 
 - 許す遷移は todo→doing、doing→doing、doing→review、doing→blocked、review→done、review→doing、review→blocked の7つ。`attempt` は todo→doing で 1、doing→doing・review→doing で +1、それ以外は変えない
-- タスク表の status・attempt・question を書き換え、log に遷移行を追記し、計画票と log（done の時は verdict も）だけを `git commit -m "<計画ID>/<id,...>: <旧>→<新>" -- <パス...>` でコミットする。ほかの staged な変更は混ぜない。対象のリポジトリは実行時のカレントディレクトリの `git rev-parse --show-toplevel`
+- タスク表の status・attempt・question を書き換え、log に遷移行を追記し、計画票と log（done の時は verdict、todo→doing の時は前回の verdict の削除も）だけを `git commit -m "<計画ID>/<id,...>: <旧>→<新>" -- <パス...>` でコミットする。ほかの staged な変更は混ぜない。コミットに失敗したら、書き換えた・削除したファイルを元に戻して終了コード 1。対象のリポジトリは実行時のカレントディレクトリの `git rev-parse --show-toplevel`
+- todo→doing（`--resume-worktree` を含む）では、前回の verdict を削除する：渡した id の `vault/verdicts/<計画ID>/<id>.json` だけを、すべての検査を通った後に消す（unblock で attempt が 1 に戻っても、前回の PASS で done にできないようにする）。退避先は作らない（過去の記録は git の履歴と log に残る）。HEAD にある verdict は削除を同じコミットに含める。未追跡の verdict は消すだけでコミットに含めない。stage だけされた verdict は index からも外し、コミットに含めない。拒否（終了コード 1）と `--resume-worktree` の終了コード 5 ではメイン側の verdict を消さない。doing→doing・review→doing では消さない（FAIL の verdict は creator が reasons を読む）。done のタスクの verdict は消さない
 - question の `|` は `／` に、改行は空白に置き換えて表に書く。`--question-file` はファイルの中身を question にする（引用符の問題とガードの誤検知を避けるため）
 - 拒否して何も変えない条件（終了コード 1）：遷移表に無い／計画票が approved でない／ブランチが `work/<計画IDの英小文字>` でない／`after` の依存が done でない／`attempt` が上限（`HARNESS_MAX_ATTEMPTS`）を超える／blocked への遷移に question が無い／review→done で PASS の verdict が無い（条件は10節の done の行の verdict の検査と同じ）
 - 複数の id は、全部の行で同じ遷移が許される時だけ行う（1つでも拒否があれば何も変えない）。コミットは1回
@@ -71,7 +72,7 @@
 - doing（review→doing。verifier の FAIL の再試行。review からだけ）：verdict が JSON として読め、task・attempt が一致し、result が FAIL の時だけ行う。attempt+1 が上限以内なら review→doing にして worktree とブランチを破棄する。log の補足は reasons の先頭1件を80文字で切ったもの。上限を超えるなら、reasons を `／` でつないで200文字で切ったものを question にして review→blocked にし、worktree を残す
 - blocked（doing→blocked。creator の blocked の報告。doing からだけ）：`--question` か `--question-file` が必須。再開情報の記録行（7節）と doing→blocked の行を書いてコミットし、worktree は残す。worktree の中身には触れない（収集・差分ゲートはしない）
 - 終了コード：0 遷移した（worktree 運用では review/done にした）／1 前提を満たさず何も変えていない（理由は標準エラー）／2 引数の誤り／3 差し戻した（doing→doing・review→doing。creator を呼び直す）／4 blocked にした／5 `--resume-worktree` で worktree を引き継げなかった（何も変えていない）。終了コード 3・4 の時は、何をしたかを標準出力に1行で出す（run が完了報告に写せるように）
-- 引き継ぎ（`--resume-worktree`。todo→doing。unblock した id の再着手）：`python3 scripts/transition.py <計画ID> <id> doing --resume-worktree [--note <補足>]`。id は1つ、遷移先は doing だけで、`--worktree`・`--branch`・`--plan-head`・`--question`・`--question-file` とは併用できない（終了コード 2）。blocked の時に残した worktree を破棄せず引き継ぐ。引き継ぐ worktree は log のその id の最後の記録行（7節）から取る。引き継げる時の順序：(1) worktree の未コミット分を `<計画ID>/<id>: creator 成果物をオーケストレーターが収集` でコミットする。(2) 計画ブランチの今の HEAD を H とし、H が worktree のブランチの祖先でなければ worktree の中で `git merge --no-ff H -m "<計画ID>/<id>: 計画ブランチを取り込み"` を行う。取り込んだ後の worktree は H の内容を含むので、出力の `plan_head=<H>` からの差分は自タスクの変更だけになる（待機中に計画ブランチへ入った他タスクの変更が宣言外の変更に見えない）。(3) 計画票の行を doing・attempt=1 にし、log に `todo→doing attempt=1 worktree を引き継ぎ` を書いて、計画票と log だけをコミットする。成功時の標準出力の `plan_head=<H>`（状態のコミットの前の HEAD）を、run はその id の review・blocked・done の `--plan-head` に使う（差分ゲートは base と branch の2点比較なので、base は worktree に取り込み済みの H でなければならず、状態のコミット後の HEAD では他の変更が混ざる）。引き継げない時（記録行が無い・worktree の検証に通らない・マージの衝突）は何も変えず終了コード 5 で、標準出力に `<計画ID>/<id>: 引き継げない（<理由>）` を出す。run はその id を通常の todo→doing に回す
+- 引き継ぎ（`--resume-worktree`。todo→doing。unblock した id の再着手）：`python3 scripts/transition.py <計画ID> <id> doing --resume-worktree [--note <補足>]`。id は1つ、遷移先は doing だけで、`--worktree`・`--branch`・`--plan-head`・`--question`・`--question-file` とは併用できない（終了コード 2）。blocked の時に残した worktree を破棄せず引き継ぐ。引き継ぐ worktree は log のその id の最後の記録行（7節）から取る。引き継げる時の順序：(1) worktree に残る未追跡の `vault/verdicts/<計画ID>/<id>.json` を削除してから（追跡されている verdict には触れない。このファイルは、後で衝突して終了コード 5 になる時も先に消える）、worktree の未コミット分を `<計画ID>/<id>: creator 成果物をオーケストレーターが収集` でコミットする。(2) 計画ブランチの今の HEAD を H とし、H が worktree のブランチの祖先でなければ worktree の中で `git merge --no-ff H -m "<計画ID>/<id>: 計画ブランチを取り込み"` を行う。取り込んだ後の worktree は H の内容を含むので、出力の `plan_head=<H>` からの差分は自タスクの変更だけになる（待機中に計画ブランチへ入った他タスクの変更が宣言外の変更に見えない）。(3) 計画票の行を doing・attempt=1 にし、log に `todo→doing attempt=1 worktree を引き継ぎ` を書き、メイン側の前回の verdict を削除してコミットする（対象は計画票・log と、HEAD にある verdict の削除）。成功時の標準出力の `plan_head=<H>`（状態のコミットの前の HEAD）を、run はその id の review・blocked・done の `--plan-head` に使う（差分ゲートは base と branch の2点比較なので、base は worktree に取り込み済みの H でなければならず、状態のコミット後の HEAD では他の変更が混ざる）。引き継げない時（記録行が無い・worktree の検証に通らない・マージの衝突）は何も変えず終了コード 5 で、標準出力に `<計画ID>/<id>: 引き継げない（<理由>）` を出す。run はその id を通常の todo→doing に回す
 - `scripts/amend_task.py`（unblock での成果物の追加・受け入れ基準の差し替え）：`python3 scripts/amend_task.py <計画ID> <id> [--add-deliverable <パス>]... [--replace-criterion <番号> <文>]... [--note <補足>]`。どちらも1つも無ければ引数の誤り（終了コード 2）。タスク表の status が blocked か todo の行だけ直せる。拒否して何も変えない条件（終了コード 1）：git リポジトリでない／計画票が approved でない／ブランチが `work/<計画IDの英小文字>` でない／id がタスク表に無い／status が blocked・todo 以外／タスク票に「成果物」「受け入れ基準」の見出しが無い／`--replace-criterion` の番号が範囲外／`--add-deliverable` のパスが不正、または宣言しても差分ゲート（5節）が違反にする場所（`vault/plans/`・`vault/log/`・`vault/verdicts/` 配下）。「成果物」への追加は「## 成果物」節の最後の空でない行の直後に `- `<パス>`（amend_task.py で追加）` の行を足す（同じパスがバッククォートで宣言済みなら足さない）。`--replace-criterion` は <番号> 番目の行を `- <文>` の1行に置き換え、<文> の改行は空白にし、`|` はそのまま書く（タスク表のセルではないので `／` に置き換えない）。基準の追加・削除はしない（行数は変わらない）。適用したら log に `- <日時> <id> amend <要約>`（7節）を1行追記し、タスク票と log だけを `git commit -m "<計画ID>/<id>: amend"` する。計画票は読むだけで、status・attempt は変えない。受け入れ基準と食い違う回答は、「決定済み」の読み替えの注記で済ませず、これで基準そのものを差し替える
 - 承認（draft→approved。`/plan` の自動承認）と blocked の解除（`/plan unblock`）は扱わず、`/plan` の Edit のまま
 - 推奨の経路であって強制ではない。Edit による計画票の直接の書き換えはフックで拒否しない。done の行の verdict の検査（9節・10節）で「PASS の無い done」が残らないことを守る
@@ -173,7 +174,7 @@ done にした計画票は除去のコミットで消えるため計画ブラン
 
 - `result` は `PASS` / `FAIL` の2値
 - `task` は `<計画ID>/T-01` 形式。verdict 単体でどの計画のタスクかが分かるようにする
-- `attempt` は計画票のタスク表の attempt と一致させる。一致しない verdict は「無い」ものとして扱う（古い verdict で done にしない）
+- `attempt` は計画票のタスク表の attempt と一致させる。一致しない verdict は「無い」ものとして扱う（古い verdict で done にしない）。unblock の後の再着手では attempt が 1 に戻り、値の一致だけでは前回の verdict を区別できないので、`scripts/transition.py` が `todo→doing` で前回の verdict を削除する（2節）
 - `criteria` は受け入れ基準と同じ行数・同じ順序
 - `note` は必須（空にしない）。確認に使ったコマンド（または確認方法）と出力の要点を1〜3行で書く。人が verdict だけを読んで判定の根拠を追えるようにする
   - 書式の例：`実行コマンド: \`<command>\` / 出力: <判定に使った部分の要点>`
