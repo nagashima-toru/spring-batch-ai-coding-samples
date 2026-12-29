@@ -17,7 +17,9 @@ import org.springframework.batch.core.ExitStatus;
  *   <tr><td>1</td><td>異常終了</td><td>FAILED ほか</td></tr>
  * </table>
  *
- * <p><b>使い方:</b> 警告終了は {@code LoggingJobExecutionListener} が Skip 件数から自動判定する。
+ * <p><b>使い方:</b> 警告終了は {@code LoggingJobExecutionListener} が Skip 件数（今回の実行分と、リスタートをまたいだ累計）
+ * から自動判定する。累計を {@code JobRepository} から読み込めない場合も、完走したジョブは警告終了とする
+ * （業務が独自の ExitStatus を設定した場合は上書きしない。方式設計 §5.3）。
  * ジョブ固有の警告条件がある場合は afterJob で
  * {@code jobExecution.setExitStatus(BatchExitCodes.COMPLETED_WITH_WARNING)} を設定する。</p>
  *
