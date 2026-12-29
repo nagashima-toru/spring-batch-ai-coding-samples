@@ -42,7 +42,8 @@
 (***************************************************************************)
 \* 実装: AnnouncementRegionCheckTasklet（件数を putInt で上書きし、件数を書いた実行の ID を putLong で記録）・
 \* RegionErrorWarningJobExecutionListener（JobRepository#getJobExecutions で全実行の Step2 を読み、ID が自分と
-\* 一致する実行の件数だけを合計。CheckOwner = TRUE に対応）。詳細設計書 ANNOUNCE-001 §3・§5 を参照。
+\* 一致する実行の件数だけを合計。CheckOwner = TRUE に対応。
+\* ID のキーが無い改修前の実行は件数をそのまま数える。この分岐はモデルに含めない）。詳細設計書 ANNOUNCE-001 §3・§5 を参照。
 EXTENDS Naturals
 
 CONSTANTS
