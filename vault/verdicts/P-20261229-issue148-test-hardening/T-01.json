@@ -1,0 +1,39 @@
+{
+  "task": "P-20261229-issue148-test-hardening/T-01",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 15:55",
+  "criteria": [
+    {
+      "text": "対象の3件（名前は「決定済み」）が、対象の Step が COMPLETED になった後の `JobRepository#updateExecutionContext(JobExecution)` を例外にして1回目を落とし、落ちた後の状態（JobExecution は FAILED、対象の Step は COMPLETED、後続の Step は未実行）を確かめてからリスタートしている（コードを読んで確かめる）。Job の ExecutionContext のキーを消して状態を作る行が無い（`grep -cE 'getExecutionContext..\\.remove' batch-sample/src/test/java/com/example/batch/sample/job05_api_import/Sample05ApiImportJobIT.java` が `0`）",
+      "ok": true,
+      "note": "確認方法: /home/claude/wt/t01/batch-sample/src/test/java/com/example/batch/sample/job05_api_import/Sample05ApiImportJobIT.java を読んだ。対象3件は共通の `startAndCrashAfterStepCompleted(Step名)` を呼び、対象 Step が COMPLETED の JobExecution に対する `updateExecutionContext(JobExecution)` を doThrow で例外にし、DB から読み直した JobExecution が FAILED・対象 Step が COMPLETED を assert。各テストで Step 一覧を containsExactly 系で assert（後続 Step なし）してから restart している。実行コマンド: `grep -cE 'getExecutionContext..\\.remove' batch-sample/src/test/java/com/example/batch/sample/job05_api_import/Sample05ApiImportJobIT.java` / 出力: 0"
+    },
+    {
+      "text": "`./mvnw clean verify 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（結合テストと batch-sample のカバレッジ80%を含む）",
+      "ok": true,
+      "note": "実行コマンド: `env JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 TESTCONTAINERS_RYUK_DISABLED=true` を付けて `./mvnw clean verify`（ログを保存して `grep -c '^\\[INFO\\] BUILD SUCCESS$'`） / 出力: 終了コード 0、1（BUILD SUCCESS）。結合テスト Tests run: 71, Failures: 0, Errors: 0、All coverage checks have been met.（ルール: vault/rules/verifier/build-verification.md の手順に合わせて実行）"
+    },
+    {
+      "text": "上のビルドのレポートに、Job の ExecutionContext に Skip の累計のキーが書かれないことを確かめる新しいテストがあり（`grep -c 'JobのExecutionContextにSkipの累計のキーを書かない' batch-sample/target/failsafe-reports/TEST-com.example.batch.sample.job05_api_import.Sample05ApiImportJobIT.xml` が `1`）、テストは既存14件と合わせて15件ある（`grep -c 'testcase name=' batch-sample/target/failsafe-reports/TEST-com.example.batch.sample.job05_api_import.Sample05ApiImportJobIT.xml` が `15`）",
+      "ok": true,
+      "note": "上の `./mvnw clean verify` の直後のレポートで実行。実行コマンド: `grep -c 'JobのExecutionContextにSkipの累計のキーを書かない' <レポート>` / 出力: 1。`grep -c 'testcase name=' <レポート>` / 出力: 15。failure・error・skipped の要素は 0。新しいテストは getProcessSkipCount()=1 を確かめ、jobRepository.getJobExecution で読み直した ExecutionContext に SKIP_COUNT_KEY で始まるキーが無いことを assert している"
+    },
+    {
+      "text": "修正前のコードに戻したコピーで落ちた記録がある：A（batch-core 側だけ戻す）で失敗が2件（`grep -c 'failure message=' /tmp/claude/P-20261229-issue148-test-hardening-T-01/A/batch-sample/target/failsafe-reports/TEST-com.example.batch.sample.job05_api_import.Sample05ApiImportJobIT.xml` が `2`）、B（batch-sample 側も戻す）で4件（同じコマンドの `/A/` を `/B/` にして `4`）。このタスク票の「進捗」に、A・B それぞれの落ちたテスト名と、落ちた assert（期待値と実際の値）が書かれている（`grep -cE '^- 修正前の確認（[AB]）：' vault/tasks/P-20261229-issue148-test-hardening/T-01.md` が `2`）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'failure message=' /tmp/claude/P-20261229-issue148-test-hardening-T-01/{A,B}/.../TEST-...Sample05ApiImportJobIT.xml` / 出力: A=2、B=4。`grep -cE '^- 修正前の確認（[AB]）：' vault/tasks/P-20261229-issue148-test-hardening/T-01.md`（対象 worktree） / 出力: 2。書かれたテスト名・期待値・実際の値はレポートと一致。`diff -rq` でコピーと worktree の差は戻したファイルと外へ移したテストだけ、戻したファイルは `git show aa641d5^:<パス>` と一致。コピーを /tmp/claude/v-t01-rerun に写して自分でも再実行し、A=2件・B=4件で同じテストが同じ期待値と実際の値で失敗した"
+    },
+    {
+      "text": "`./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（全モジュールの Checkstyle・SpotBugs・単体テスト）",
+      "ok": true,
+      "note": "実行コマンド: `env JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 TESTCONTAINERS_RYUK_DISABLED=true` を付けて `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false` / 出力: 終了コード 0、BUILD SUCCESS の行数 1。Checkstyle 0 violations、SpotBugs BugInstance size is 0、単体テスト batch-core 188件・batch-sample 186件すべて成功（batch-sample の Coverage の WARNING は -DskipITs のためで判定に使わない）"
+    },
+    {
+      "text": "`./mvnw clean verify -DskipITs -pl batch-core 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（batch-core のカバレッジ80%）",
+      "ok": true,
+      "note": "実行コマンド: `env JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 TESTCONTAINERS_RYUK_DISABLED=true` を付けて `./mvnw clean verify -DskipITs -pl batch-core` / 出力: 終了コード 0、BUILD SUCCESS の行数 1、Tests run: 188, Failures: 0、All coverage checks have been met."
+    }
+  ],
+  "reasons": []
+}

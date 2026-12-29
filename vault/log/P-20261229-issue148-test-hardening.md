@@ -5,3 +5,4 @@
 - 2026-12-29 15:52 T-01 doing→review attempt=1 creator=opus
 - 2026-12-29 15:52 T-02 worktree path=/home/claude/wt/t02 branch=worktree-agent-issue148-t02 plan_head=fec062454978b3e8b9b2673970f3fe2543db1c73
 - 2026-12-29 15:52 T-02 doing→review attempt=1 creator=opus
+- 2026-12-29 15:55 T-01 review→done attempt=1 verifier=sonnet
