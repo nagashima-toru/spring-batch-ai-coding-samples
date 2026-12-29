@@ -18,7 +18,7 @@ GitHub Issue #171・#172・#169 項目1・#162 項目2 を1本の PR でまと�
 ## タスク表（状態の正本）
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
-| T-01 | todo | 0 | - | ResumeKeyCheckingItemReader が空文字・空白だけのキーをキー無しとして扱う | |
+| T-01 | doing | 1 | - | ResumeKeyCheckingItemReader が空文字・空白だけのキーをキー無しとして扱う | |
 | T-02 | todo | 0 | T-01 | 方式設計書 §6.1 に照合の残る限界を書き、TLA+ のコメントの PR 番号を直す | |
 | T-03 | todo | 0 | T-01,T-02 | 計画の差分が `/code-review` を通過する | |
 
