@@ -167,6 +167,50 @@ class RegionErrorWarningJobExecutionListenerTest {
         assertThat(warnings).containsExactly("区域展開不能のお知らせが発生したため警告終了とします: regionErrorCount=2");
     }
 
+    @Test
+    void JobRepositoryの読み込みが例外の場合＿警告ExitStatusへ変更しERRORログとWARNログを出す() {
+        givenReadingExecutionsFails();
+        JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.COMPLETED);
+
+        List<ILoggingEvent> events = captureEvents(() -> listener.afterJob(execution));
+
+        assertThat(execution.getExitStatus().getExitCode())
+                .isEqualTo(BatchExitCodes.COMPLETED_WITH_WARNING.getExitCode());
+        assertThat(events).filteredOn(event -> event.getLevel() == Level.ERROR).singleElement().satisfies(event -> {
+            assertThat(event.getFormattedMessage())
+                    .isEqualTo("区域エラーの件数の読み込みに失敗しました: jobName=announcementNotifyJob executionId=2");
+            assertThat(event.getThrowableProxy().getClassName()).isEqualTo(IllegalStateException.class.getName());
+            assertThat(event.getThrowableProxy().getMessage()).isEqualTo("読み込み失敗");
+        });
+        assertThat(events).filteredOn(event -> event.getLevel() == Level.WARN)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .containsExactly("区域エラーの件数を読み込めなかったため警告終了とします");
+    }
+
+    @Test
+    void JobRepositoryの読み込みが例外で業務が独自のExitStatusを設定している場合＿上書きしない() {
+        givenReadingExecutionsFails();
+        JobExecution execution = jobExecution(BatchStatus.COMPLETED, ExitStatus.NOOP);
+
+        listener.afterJob(execution);
+
+        assertThat(execution.getExitStatus().getExitCode()).isEqualTo(ExitStatus.NOOP.getExitCode());
+    }
+
+    @Test
+    void JobRepositoryの読み込みが例外で失敗ジョブの場合＿ExitStatusを変更しない() {
+        givenReadingExecutionsFails();
+        JobExecution execution = jobExecution(BatchStatus.FAILED, ExitStatus.FAILED);
+
+        listener.afterJob(execution);
+
+        assertThat(execution.getExitStatus().getExitCode()).isEqualTo(ExitStatus.FAILED.getExitCode());
+    }
+
+    private void givenReadingExecutionsFails() {
+        when(jobRepository.getJobExecutions(jobInstance)).thenThrow(new IllegalStateException("読み込み失敗"));
+    }
+
     /**
      * Step2 の実行を1つ持つ JobExecution を組み立てる。
      *
@@ -190,6 +234,14 @@ class RegionErrorWarningJobExecutionListenerTest {
 
     /** 対象リスナーのロガーに出た WARN の整形済みメッセージを取り込む。 */
     private static List<String> captureWarnings(Runnable action) {
+        return captureEvents(action).stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+    }
+
+    /** 対象リスナーのロガーに出たログを取り込む。 */
+    private static List<ILoggingEvent> captureEvents(Runnable action) {
         Logger logger = (Logger) LoggerFactory.getLogger(RegionErrorWarningJobExecutionListener.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -199,9 +251,6 @@ class RegionErrorWarningJobExecutionListenerTest {
         } finally {
             logger.detachAppender(appender);
         }
-        return appender.list.stream()
-                .filter(event -> event.getLevel() == Level.WARN)
-                .map(ILoggingEvent::getFormattedMessage)
-                .toList();
+        return List.copyOf(appender.list);
     }
 }
