@@ -44,6 +44,9 @@
         <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <jib-maven-plugin.version>3.5.4</jib-maven-plugin.version>
+        <!-- テストの弱さの計測（PIT）。batch-core の pit プロファイルだけが使う（docs/development-guide.md §5.6） -->
+        <pitest-maven.version>1.31.1</pitest-maven.version>
+        <pitest-junit5-plugin.version>1.2.3</pitest-junit5-plugin.version>
         <!-- null 安全の静的検査（JSpecify の注釈を NullAway が検査する。docs/coding-standards.md §1.1） -->
         <error-prone.version>2.54.0</error-prone.version>
         <nullaway.version>0.14.4</nullaway.version>
@@ -81,6 +84,19 @@
                     <groupId>com.google.cloud.tools</groupId>
                     <artifactId>jib-maven-plugin</artifactId>
                     <version>${jib-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.pitest</groupId>
+                    <artifactId>pitest-maven</artifactId>
+                    <version>${pitest-maven.version}</version>
+                    <dependencies>
+                        <!-- これが無いと PIT は JUnit 5 以降のテストを実行できない -->
+                        <dependency>
+                            <groupId>org.pitest</groupId>
+                            <artifactId>pitest-junit5-plugin</artifactId>
+                            <version>${pitest-junit5-plugin.version}</version>
+                        </dependency>
+                    </dependencies>
                 </plugin>
             </plugins>
         </pluginManagement>

@@ -305,6 +305,19 @@ flowchart LR
 修正の過程で**設計書と異なる実装が必要**と判明したら、ループを中断して先に設計書の
 改訂を提案する（設計書と異なる実装の禁止。CLAUDE.md・§2 の原則）。
 
+### 5.6 テストの弱さを測る（PIT）
+
+PIT は本体のコードをわざと壊し、テストが失敗するか（気づくか）を調べる。手元で次を実行する（Docker は不要）。
+
+```bash
+./mvnw clean test-compile -Ppit -pl batch-core pitest:mutationCoverage
+```
+
+- レポートは `batch-core/target/pit-reports/index.html`。対象を増やす時は、クラスとテストを `batch-core/pom.xml` の `pit` プロファイルに足す。
+- `SURVIVED`（テストは通ったが気づかない）と `NO_COVERAGE`（テストが通っていない）が見逃しである。全部は直さず、壊れると困る動きだけテストを足す。
+- 何も確かめないテストが1本混ざっていても、点数には出ない。`-DfullMutationMatrix=true` を付けると、`mutations.xml` でテストごとの検出数が見える。
+- CI では動かない。PIT やそのプラグイン・JUnit・JDK の版を上げたら、手元で一度動かして確かめる。
+
 ## 6. トラブルシューティング
 
 | 事象 | 対処 |
