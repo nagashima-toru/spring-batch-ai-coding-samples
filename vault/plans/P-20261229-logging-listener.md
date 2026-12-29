@@ -17,7 +17,7 @@ Issue #147（`LoggingJobExecutionListener` の afterJob の例外・二重読み
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
 | T-01 | done | 1 | - | LoggingJobExecutionListener が累計の読み込み失敗を警告終了にし、JobRepository を1回だけ読む | |
-| T-02 | doing | 1 | T-01 | 計画の差分が `/code-review` を通過する | |
+| T-02 | review | 1 | T-01 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
