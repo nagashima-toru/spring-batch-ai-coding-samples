@@ -1,0 +1,44 @@
+{
+  "task": "P-20261229-issue148-test-hardening/T-02",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 15:55",
+  "criteria": [
+    {
+      "text": "`./mvnw clean test-compile -Ppit -pl batch-core pitest:mutationCoverage 2>&1 | grep -c 'Generated 47 mutations'` が `1`（対象は「決定済み」の2クラスだけ。16個＋31個）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean test-compile -Ppit -pl batch-core pitest:mutationCoverage`（worktree /home/claude/wt/t02 で JAVA_HOME=JDK 25・TESTCONTAINERS_RYUK_DISABLED=true。出力をログに保存してから grep） / 出力: 終了コード 0、BUILD SUCCESS、`grep -c 'Generated 47 mutations'` = 1。mutations.xml の mutatedClass は CumulativeBusinessSkipPolicy 16個・LoggingJobExecutionListener 31個だけ"
+    },
+    {
+      "text": "上の実行のレポートで、テストが実際に動いて検出している（`grep -c 'KILLED' batch-core/target/pit-reports/mutations.xml` が `30`）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'KILLED' batch-core/target/pit-reports/mutations.xml`（1行目の実行の直後）/ 出力: 30。status の内訳は KILLED 30・SURVIVED 17、NO_COVERAGE 0（>> Ran 169 tests）"
+    },
+    {
+      "text": "版は親 POM にだけある：`grep -c '1\\.31\\.1' pom.xml` が `1`、`grep -c '1\\.2\\.3' pom.xml` が `1`、`grep -c '1\\.31\\.1' batch-core/pom.xml` が `0`、`grep -c '1\\.2\\.3' batch-core/pom.xml` が `0`",
+      "ok": true,
+      "note": "実行コマンド: `grep -c '1\\.31\\.1'`・`grep -c '1\\.2\\.3'` を pom.xml と batch-core/pom.xml に実行 / 出力: pom.xml は 1・1、batch-core/pom.xml は 0・0。docs 配下にもこの2つの版の記述なし"
+    },
+    {
+      "text": "通常のビルドと CI では PIT が動かない：`./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false 2>&1 | grep -c 'pitest'` が `0`、`grep -rn 'pitest' .github` の出力が空",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false`（worktree /home/claude/wt/t02 で JAVA_HOME=JDK 25・TESTCONTAINERS_RYUK_DISABLED=true。出力をログに保存してから grep） と `grep -rn 'pitest' .github` / 出力: 終了コード 0、`grep -c 'pitest'` = 0。.github は出力が空（grep の終了コード 1）。`Ppit`・`mutationCoverage` の記述も .github に無い"
+    },
+    {
+      "text": "`docs/development-guide.md` に「### 5.6 テストの弱さを測る（PIT）」の節があり、「決定済み」の5点がすべて書かれている（`grep -c '^### 5.6 テストの弱さを測る（PIT）' docs/development-guide.md` が `1`、`grep -c 'Ppit -pl batch-core pitest:mutationCoverage' docs/development-guide.md` が `1`、`grep -c 'DfullMutationMatrix=true' docs/development-guide.md` が `1`。5点がそろっているかは読んで確かめる）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c` を docs/development-guide.md に3種 / 出力: 1・1・1。§5.6（308〜319行）を読んで確認：(1)コマンド・Docker 不要・レポートの場所・対象の足し方、(2)SURVIVED/NO_COVERAGE が見逃しで全部は直さない、(3)何も確かめないテストは点数に出ない、(4)-DfullMutationMatrix=true でテストごとの検出数、(5)CI では動かず版を上げたら手元で動かす、の5点がある。`-DfullMutationMatrix=true` を付けた実行も終了コード 0 で、mutations.xml に killingTests/succeedingTests がテスト名ごとに出ることを確認"
+    },
+    {
+      "text": "`./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（全モジュールの Checkstyle・SpotBugs・単体テスト）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false`（4行目と同じ1回の実行のログ）/ 出力: 終了コード 0、`grep -c '^\\[INFO\\] BUILD SUCCESS$'` = 1。Tests run: batch-core 188・batch-sample 186、失敗 0。3モジュールとも SUCCESS、SpotBugs の BugInstance は 0（batch-sample の Coverage の WARNING は -DskipITs のためで判定に使わない）。参照したルール: vault/rules/verifier/build-verification.md"
+    },
+    {
+      "text": "`./mvnw clean verify -DskipITs -pl batch-core 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`（batch-core のカバレッジ80%）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -pl batch-core`（worktree /home/claude/wt/t02 で JAVA_HOME=JDK 25・TESTCONTAINERS_RYUK_DISABLED=true。出力をログに保存してから grep） / 出力: 終了コード 0、`grep -c '^\\[INFO\\] BUILD SUCCESS$'` = 1。Tests run: 188・失敗 0、`All coverage checks have been met.`"
+    }
+  ],
+  "reasons": []
+}
