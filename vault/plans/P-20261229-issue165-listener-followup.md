@@ -1,6 +1,6 @@
 ---
 id: P-20261229-issue165-listener-followup
-status: approved
+status: done
 ---
 # ゴール
 お知らせ通知の `RegionErrorWarningJobExecutionListener` が `JobRepository` の読み込み失敗で警告を取りこぼさないようにし（Issue #165）、関連する文書・コメントの残り（#164 のうち `PointExpiryJobIT` のコメント・#169 項目2と3・#162 項目1）を直す。PR は1本にする。
