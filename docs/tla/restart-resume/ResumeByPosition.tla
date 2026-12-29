@@ -56,7 +56,7 @@
 \* SimpleStepHandler は、COMPLETED でない Step をリスタートで再実行するとき、その Step 名の最後の StepExecution の EC を
 \* 写した EC で新しい StepExecution を作って保存してから Step を動かす（NewExec）。そのため、再実行がコミットする前に
 \* 落ちた実行の EC には、前回の実行の値がそのまま残る。
-\* ReadStepEc が TRUE なら直した後の実装（コードは Issue #138・#139 の PR）。警告と件数の突き合わせは、真の値
+\* ReadStepEc が TRUE なら直した後の実装（コードは PR #149）。警告と件数の突き合わせは、真の値
 \* （committedSkips・readCount・apiCount）を使わず、stepExecs から実装と同じ選び方で選んだ値で決める:
 \*   - CumulativeBusinessSkipPolicy: 累計を取込 Step の EC（skip）にコミットと同じトランザクションで保存する（Skip 上限の
 \*     判定も同じ累計を使う。このモデルでは committedSkips で判定する）。LoggingJobExecutionListener（isWarning・
