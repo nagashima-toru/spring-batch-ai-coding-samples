@@ -29,8 +29,8 @@
 bash scripts/tla-check.sh
 ```
 
-- tla2tools.jar（TLA+ Tools v1.7.4）を `target/tla/` に取得し、SHA-256 を確かめてから使う。jar はリポジトリに入れない。
-  ツール・版・取得元の選定の理由は §7
+- tla2tools.jar（TLA+ Tools v1.7.4）を `target/tla/` に取得し、SHA-256 を確かめてから使う。jar はリポジトリに入れない
+  （ツール・版・取得元の選定の理由は §7）
 - 各モデルの結果が `expected-results.tsv` と一致すれば合格。違反を期待するモデルは、その違反が出れば合格とする
 - 違反を期待するモデルは1ワーカー（`-workers 1`）で検査する。不変条件を複数並べた構成でも、最初に報告される
   違反が実行ごとに変わらないようにするため。違反を期待しないモデルは `-workers auto` で検査する
@@ -213,6 +213,7 @@ blind/ の仕様とコメントはブラインド試験の原文として英語�
 
 TLA+ の仕様を確かめるツールに何を使い、どこから取得するかと、その理由（Issue #151）。
 ここに書く配布の状況・ライセンス・各ツールの性質は、tlaplus/tlaplus のリリース一覧・リポジトリの README と Apalache の公式文書を 2026-10 に取得した写しで確認した（2026-12-17 には GitHub へ直接は取りに行けなかった）。
+ただし、SNAPSHOT リポジトリの URL は例外で、確認した時点は §7.3 に書く。
 Maven Central（repo1.maven.org）に正式版が無いこと（404）は 2026-12-17 に確認した。
 
 ### 7.1 採用したツール
@@ -235,8 +236,12 @@ TLA+ Tools（tla2tools.jar）の TLC v1.7.4 を使う。tla2tools.jar は、構�
 
 版とハッシュを固定して単体で取得できる tla2tools.jar の正式版は GitHub のリリースで配られる。TLA+ Toolbox や VS Code の
 拡張にも tla2tools.jar が同梱されるが、CI で版とハッシュを固定して取得する用途には使わない。
-Maven 系のリポジトリには開発途中版（SNAPSHOT）しか無い。tla2tools は
-central.sonatype.org の `org/lamport/tla2tools/` に 1.8.0-SNAPSHOT として定期的に公開されているが、正式版ではない。
+Maven 系のリポジトリには開発途中版（SNAPSHOT）しか無い。2026-10 に取得した写しでは、tla2tools は 1.8.0-SNAPSHOT が
+開発途中版として定期的に公開されていることを確認した（正式版ではない）。
+2026-12-29 には、Central Portal の SNAPSHOT リポジトリが `https://central.sonatype.com/repository/maven-snapshots/` であることを確認した
+（Sonatype の説明ページ central.sonatype.org/publish/publish-portal-snapshots/ が示すもの。Web 検索の結果で確認した）。
+一方、そのリポジトリの `org/lamport/tla2tools/` に 1.8.0-SNAPSHOT があることは確かめられなかった
+（ネットワークの制限で central.sonatype.com に接続できなかった）。
 Maven Central（repo1.maven.org）の `org/lamport/tla2tools` には正式版が無い（404）。
 
 だから tla2tools.jar は Maven の依存としては取得せず、GitHub のリリースから版とハッシュを固定して取得する。取得方法
@@ -245,27 +250,29 @@ Maven Central（repo1.maven.org）の `org/lamport/tla2tools` には正式版が
 ### 7.4 比べた候補
 
 このリポジトリには、不変条件のほかに時相論理の性質（`PROPERTY` または `PROPERTIES` の行。CanRunAgain・EventuallyAllDone・RestartRecovers）を
-検査する構成が10件あり（`MC_*.cfg` 38件のうち）、仕様に公平性の指定（`WF_`）が5つある（`docs/` 配下の `.tla` に書かれた `WF_` の数。4行・3ファイルにあり、1行に2つ書いた行がある）。
+検査する構成があり、仕様で公平性の指定（`WF_`）を使っている。
 liveness を検査できないツールでは、これらの構成を確かめられない。
 
 | 候補 | 何をするツールか | 採否と理由 |
 |---|---|---|
 | TLC（採用） | 状態を列挙するモデル検査。反例（違反に至る手順）を自動で探す | 採る。不変条件と時相論理の性質（公平性を含む）の両方を検査でき、§7.2 の基準をすべて満たす |
-| Apalache | 記号的なモデル検査。実行の長さに上限を置いて検査する（有界） | 採らない。公式文書に「In general, we do not support checking liveness properties」とあり、安全性（不変条件）しか確かめられない（liveness-to-safety の変換を除く）。このリポジトリには時相論理の性質を検査する構成が10件・公平性の指定（`WF_`）が5つある。ほかに、型注釈が要る場合があり、検査は有界である |
+| Apalache | 記号的なモデル検査。実行の長さに上限を置いて検査する（有界） | 採らない。公式文書に「In general, we do not support checking liveness properties」とあり、安全性（不変条件）しか確かめられない（liveness-to-safety の変換を除く）。このリポジトリには時相論理の性質を検査する構成があり、公平性の指定（`WF_`）を使っている。ほかに、型注釈が要る場合があり、検査は有界である |
 | TLAPS | 証明系。人が証明を書き、それを機械で確かめる | 採らない。人が証明を書く証明系で、反例を自動で探すモデル検査ではないため、設計の誤りを見つける用途に合わない |
 
 ### 7.5 版を上げる手順
 
 1. tlaplus/tlaplus の GitHub のリリースから、Pre-release でない正式版を選ぶ
 2. `scripts/tla-check.sh` の `TLA_VERSION` と `TLA_SHA256` を、新しい版と、その版の tla2tools.jar の SHA-256 に書き換える。
-   SHA-256 は、GitHub のリリースのページに出ているアセットのダイジェストの値を取り、取得した jar を手元で `sha256sum`（または `shasum -a 256`）で計算した値と一致することを確かめてから書き込む。
-   リリースのページにダイジェストが出ていないときは、別の端末（またはネットワーク）で2回取得した jar の値が一致することを確かめ、そのことを PR に書く
+   SHA-256 は、GitHub の API（`repos/tlaplus/tlaplus/releases/tags/<版>`）が返す `assets` のうち tla2tools.jar の `digest` を使う。
+   値は `sha256:` で始まるので、その後ろの値を、取得した jar を手元で `sha256sum`（または `shasum -a 256`）で計算した値と比べ、一致したら `TLA_SHA256` に書く。
+   `digest` が無いときは、取得した jar が本物かを確かめられない。そのことを PR に書く
 3. README の版の表記を直す（§2 の取得の説明の箇条、§2 の1つのモデルを検査する例の jar 名、§7.1、§7.2 の表の見出し「TLC v1.7.4 での事実」と「版の固定と取得元」の行）
-4. §7.1 の事実（リリース名・確認した時点・Latest か Pre-release か）と §7.2 の事実（Java の要件・ライセンス）を新しい版で確かめ直す。
+4. §7.1 の事実（リリース名・確認した時点・Latest か Pre-release か）と §7.2 の事実（Java の要件・ライセンス・検査できる性質）を新しい版で確かめ直す。
    確かめ直した結果に合わせて、§7.1 のリリース名（今は The Xenophanes release）・確認した時点・「v1.8.0 は Pre-release」の記述、
-   §7.2 の「実行に要る環境」「ライセンス」の行、§7 の前置きの確認した時点を直す。
+   §7.2 の「実行に要る環境」「ライセンス」「検査できる性質」の行、§7 の前置きの確認した時点を直す。
+   §7.4 の TLC の行の「§7.2 の基準をすべて満たす」という判断も、新しい版で成り立つかを確かめ直す。
    §7.3 の事実（Maven 系のリポジトリの配布の状況）も確かめ直し、正式版が Maven Central に出ていれば §7.3 の取得元の理由を見直す。
-   Java の要件が変わったときは、§2 の「Java 11 以上と curl」の箇条と `scripts/tla-check.sh` の8行目のコメントも直す。
+   Java の要件が変わったときは、§2 の「Java 11 以上と curl」の箇条と `scripts/tla-check.sh` の `# 使い方:` の行のコメントも直す。
 5. `bash scripts/tla-check.sh` で全モデルを検査する。結果が変わったモデルは原因を調べる（`expected-results.tsv` を
    結果に合わせて書き換えるだけで済ませない）
 6. CI の tla ジョブが通ることを確かめる
