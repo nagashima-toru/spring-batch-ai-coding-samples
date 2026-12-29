@@ -6,18 +6,20 @@
         [--question <文> | --question-file <パス>] [--note <補足>] [--no-model]
         [--worktree <パス> --branch <ブランチ> --plan-head <sha>]
     python3 scripts/transition.py <計画ID> <id> doing --resume-worktree [--note <補足>]
+    python3 scripts/transition.py <計画ID> <id>[,<id>...] doing|review --no-model --keep-attempt --note <補足>
 
 やること（すべての id の検査を先に済ませ、通った時だけ行う）:
+  0. todo→doing（--resume-worktree を含む）では、検査を通った後に、その id の古い verdict
+     （vault/verdicts/<計画ID>/<id>.json。unblock 前の blocked の時のもの）をメイン側から除去する。
+     追跡済みなら git rm して、状態のコミットの前に別のコミット（`古い verdict を除去`）にする。
   1. 計画票 vault/plans/<計画ID>.md のタスク表の status・attempt・question を書き換える
   2. vault/log/<計画ID>.md に `- <日時> <id> <旧>→<新> attempt=<n>[ <補足>]` を id の順に追記する
      （日時は UTC+9 固定のスクリプトの実時刻）
-  3. 計画票と log だけを `git commit` する（ほかに staged な変更があっても混ぜない）。
-     todo→doing では、渡した id の前回の verdict を削除する（vault/verdicts/<計画ID>/<id>.json。
-     退避先は作らない）。HEAD にある verdict は削除も同じコミットに含め、未追跡・stage だけの
-     verdict は消すだけでコミットに含めない。拒否した時は消さず、コミットに失敗した時は元に戻す
+  3. 計画票と log だけを `git commit` する（ほかに staged な変更があっても混ぜない）
 
 遷移表は todo→doing・doing→doing・doing→review・doing→blocked・review→done・
 review→doing・review→blocked の7つだけ。承認と blocked の解除は扱わない。
+（例外：--keep-attempt の doing→doing・review→review は attempt を変えずに log に1行足すだけ。）
 review→done は、各 id に正しい PASS の verdict があり（_hooklib.done_rows_without_pass）
 attempt が一致する時だけ行い、verdict もコミットに含める。
 doing→review・doing→blocked の行に creator=<model>、review→done・review→doing・
@@ -67,6 +69,13 @@ creator.md の frontmatter の model。値の検査はしない。verifier= は�
   1. plan_head..branch の新規コミットが無ければ review→blocked（終了コード4）
   2. diff_gate の check で宣言外の変更を調べる（GateError は終了コード1）。違反があれば
      review→blocked（終了コード4。タスク票の「進捗」には書かない）
+  2.5 再検証の判定: メインの作業ツリーで `git rev-list --count --merges --first-parent
+     <plan-head>..HEAD` が1以上（別のタスクが先に done になりマージ済み）なら、マージせず計画
+     ブランチの HEAD H を worktree に取り込む（H が既に祖先なら取り込まない。失敗したら
+     衝突ファイルを取り merge --abort して review→blocked、終了コード4）。成功したら log に
+     記録行（plan_head=H）と review→review の行を書いて log だけをコミットし、verdict を消し、
+     標準出力に `plan_head=<H>` を出して終了コード6（状態は review のまま）。run は verifier を
+     呼び直し、`--plan-head <H>` で done を呼び直す
   3. メインの作業ツリーで `git merge --no-ff <branch> -m "<計画ID>/<id>: マージ"` を行う
   4. 成功したらフェーズ2と同じ review→done（計画票・log・verdict をコミット）をして、
      `git worktree remove --force` と `git branch -d` で後始末する（終了コード0。後始末の
@@ -79,20 +88,24 @@ creator.md の frontmatter の model。値の検査はしない。verifier= は�
   blocked の時に残した worktree を破棄せず引き継ぐ。前提の検査は通常の todo→doing と同じ
   （その行が todo でなければ終了コード1）。引き継ぐ worktree は log のその id の最後の
   `worktree path=… branch=… plan_head=…` の記録行から取る。
+  0. worktree の検証に通った後、収集の前に worktree 側の古い verdict も除去する（追跡済みなら
+     git rm。worktree 側ではコミットせず、次の収集コミットが記録する）。メイン側の除去は取り込みより前
   1. worktree の未コミット分があれば `<計画ID>/<id>: creator 成果物をオーケストレーターが収集` でコミットする
-     その前に、worktree に残る未追跡の vault/verdicts/<計画ID>/<id>.json を削除する（収集に
-     混ぜない。追跡されている verdict には触れない）
   2. 計画ブランチの今の HEAD を H とし、H が worktree のブランチの祖先でなければ worktree の中で
      `git merge --no-ff H` を行う（衝突・失敗したら merge --abort して終了コード5）
   3. 計画票の行を doing・attempt=1 にし、log に `todo→doing attempt=1 worktree を引き継ぎ`
-     （モデルは付けない）を追記してコミットする。コミットに含めるのは計画票・log と、
-     HEAD にある前回の verdict の削除だけ。メイン側の前回の verdict を削除するのもここ
-     （扱いは通常の todo→doing と同じ。終了コード5の時は消さない）
+     （モデルは付けない）を追記して、計画票と log だけをコミットする
   成功（終了コード0）の標準出力の `plan_head=<H>` を、run はその id の review・blocked・done の
   `--plan-head` に使う（diff_gate は base と branch の2点比較なので、base は worktree に取り込み済みの H）。
-  引き継げない時（記録行が無い・worktree の検証に通らない・マージの衝突）は何も変えず終了コード5で、
+  引き継げない時（記録行が無い・worktree の検証に通らない・マージの衝突）は、古い verdict の除去のほかは何も変えず終了コード5で、
   標準出力に `<計画ID>/<id>: 引き継げない（<理由>）` を出す。run はその id を通常の todo→doing に回す。
-  状態のコミットに失敗したら計画票・log・メイン側の verdict を戻して終了コード1（worktree 側のマージは取り消さない）。
+  状態のコミットに失敗したら計画票・log を戻して終了コード1（worktree 側のマージは取り消さない）。
+
+--keep-attempt（doing→doing・review→review。attempt を変えず log に1行足すだけ。遷移先は
+  doing か review。今の status が遷移先と同じ時だけ行い、違えば終了コード1。--worktree／
+  --branch／--plan-head／--resume-worktree／--question／--question-file とは併用できない＝
+  終了コード2）: レート制限での停止・再開や、verifier のエラーによる再試行の回数を log に残すのに使う。
+  モデル（creator=・verifier=）は付けない。
 
 終了コード:
     0  review／done にした
@@ -100,7 +113,8 @@ creator.md の frontmatter の model。値の検査はしない。verifier= は�
     2  引数の誤り
     3  差し戻した（doing→doing／review→doing。creator を呼び直す）
     4  blocked にした
-    5  --resume-worktree で worktree を引き継げなかった（何も変えていない）
+    5  --resume-worktree で worktree を引き継げなかった（古い verdict の除去のほかは何も変えていない）
+    6  再検証のため計画ブランチを worktree に取り込んだ（verifier を呼び直す）
 """
 import sys
 
@@ -211,7 +225,21 @@ def parse_args(argv):
     p.add_argument("--branch", default=None)
     p.add_argument("--plan-head", dest="plan_head", default=None)
     p.add_argument("--resume-worktree", dest="resume_worktree", action="store_true")
+    p.add_argument("--keep-attempt", dest="keep_attempt", action="store_true")
     args = p.parse_args(argv)
+
+    if args.keep_attempt:
+        if args.target not in ("doing", "review"):
+            p.error("--keep-attempt は遷移先 doing・review にだけ対応しています")
+        if (
+            args.worktree is not None
+            or args.branch is not None
+            or args.plan_head is not None
+            or args.resume_worktree
+            or args.question is not None
+            or args.question_file is not None
+        ):
+            p.error("--keep-attempt は --worktree／--branch／--plan-head／--resume-worktree／--question／--question-file と併用できません")
 
     ids = [x.strip() for x in args.ids.split(",")]
     if any(x == "" for x in ids) or len(set(ids)) != len(ids):
@@ -327,24 +355,16 @@ def log_with_lines(log_path, lines):
     return before + add.encode("utf-8"), before
 
 
-def verdict_rel_path(plan_id, tid):
-    return "vault/verdicts/%s/%s.json" % (plan_id, tid)
-
-
-def commit_files(root, files, subject, paths, deletes=()):
+def commit_files(root, files, subject, paths):
     """files: (相対パス, 新しい bytes) のリストを書き、paths だけを1回でコミットする。
 
-    deletes の相対パスは作業ツリーと index から消す。HEAD にあるものは削除もコミットに含める。
-    失敗したら書いたファイル・消したファイルを元に戻して終了コード1（fail）。
+    失敗したら書いたファイルを元に戻して終了コード1（fail）。
     """
     saved = []  # (絶対パス, 元の bytes または None)
     created_dirs = []
     err = ""
-    in_head = [
-        rel for rel in deletes if run_git(root, "cat-file", "-e", "HEAD:" + rel).returncode == 0
-    ]
     try:
-        for rel in list(deletes) + [f[0] for f in files]:
+        for rel, data in files:
             path = os.path.join(root, rel)
             saved.append((path, read_bytes(path) if os.path.exists(path) else None))
         for rel, data in files:
@@ -356,15 +376,8 @@ def commit_files(root, files, subject, paths, deletes=()):
             with open(path, "wb") as f:
                 f.write(data)
         r = run_git(root, "add", "--", *paths)
-        for rel in deletes:
-            if r.returncode != 0:
-                break
-            r = run_git(root, "rm", "--cached", "-q", "-f", "--ignore-unmatch", "--", rel)
-            path = os.path.join(root, rel)
-            if r.returncode == 0 and os.path.exists(path):
-                os.remove(path)
         if r.returncode == 0:
-            r = run_git(root, "commit", "-q", "-m", subject, "--", *(list(paths) + in_head))
+            r = run_git(root, "commit", "-q", "-m", subject, "--", *paths)
         if r.returncode != 0:
             # 出力の無い pre-commit フックなどは標準エラーが空になるので、終了コードで判定する
             err = r.stderr.strip() or r.stdout.strip() or "git の終了コード %d" % r.returncode
@@ -386,7 +399,7 @@ def commit_files(root, files, subject, paths, deletes=()):
                 os.rmdir(d)
             except OSError:
                 pass
-        run_git(root, "reset", "-q", "--", *(list(paths) + in_head))
+        run_git(root, "reset", "-q", "--", *paths)
         fail("git の操作に失敗したため元に戻しました: %s" % err.strip())
 
 
@@ -484,6 +497,45 @@ def discard_worktree(root, worktree, branch):
         sys.stderr.write("[transition] ブランチの破棄に失敗しました: %s\n" % r.stderr.strip())
         ok = False
     return ok
+
+
+def remove_stale_verdict(root, rel):
+    """root の rel の verdict を除去する。追跡済みなら git rm（commit は呼び出し側）。
+
+    追跡済みを除去したら True。失敗したら fail。
+    """
+    tracked = run_git(root, "ls-files", "--error-unmatch", "--", rel).returncode == 0
+    if tracked:
+        r = run_git(root, "rm", "-q", "-f", "--", rel)
+        if r.returncode != 0:
+            fail("古い verdict を git rm できません: %s" % r.stderr.strip())
+    try:
+        os.remove(os.path.join(root, rel))
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        fail("古い verdict を消せません: %s" % e)
+    return tracked
+
+
+def clear_stale_verdicts(root, plan_id, ids):
+    """todo→doing の入口で、ids の古い verdict をメイン側から除去する。
+
+    追跡済みの除去があれば、除去したパスだけを別のコミットにする。
+    """
+    removed = []  # (id, 相対パス)
+    for tid in ids:
+        rel = "vault/verdicts/%s/%s.json" % (plan_id, tid)
+        if remove_stale_verdict(root, rel):
+            removed.append((tid, rel))
+    if removed:
+        r = run_git(
+            root, "commit", "-q", "-m",
+            "%s/%s: 古い verdict を除去" % (plan_id, ",".join(t for t, _ in removed)),
+            "--", *[p for _, p in removed]
+        )
+        if r.returncode != 0:
+            fail("古い verdict の除去のコミットに失敗しました: %s" % r.stderr.strip())
 
 
 def worktree_record(now, tid, path, branch, plan_head):
@@ -624,6 +676,41 @@ def done_with_worktree(args, root, plan_id, plan_rel, log_rel, plan_lines, posit
         text = clean_text("宣言外の変更: %s" % ", ".join(v[0] for v in violations))
         return block(text, text)
 
+    r = run_git(root, "rev-list", "--count", "--merges", "--first-parent", "%s..HEAD" % plan_head)
+    try:
+        if r.returncode != 0:
+            raise ValueError(r.stderr)
+        need_recheck = int(r.stdout.strip()) >= 1
+    except ValueError:
+        fail("計画ブランチのマージ数を数えられません: %s" % r.stderr.strip())
+    if need_recheck:
+        head, problem, pnote = import_plan_head(root, worktree, branch, plan_id, tid)
+        if problem:
+            return block(problem, pnote)
+        now = now_jst()
+        note = "計画ブランチを取り込み再検証"
+        full_note = (note + " " + args.note_text).strip() if args.note_text else note
+        # 古い PASS を先に消す（消せないまま log を書くと、再開時に古い PASS で done になる）
+        try:
+            os.remove(os.path.join(root, verdict_rel))
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            fail("古い verdict を消せません: %s" % e)
+        new_log, _before = log_with_lines(
+            log_path,
+            [
+                worktree_record(now, tid, worktree, branch, head),
+                transition_line(now, tid, "review", "review", cur, None, full_note),
+            ],
+        )
+        commit_files(
+            root, [(log_rel, new_log)], "%s/%s: review→review" % (plan_id, tid), [log_rel]
+        )
+        print("%s/%s: review→review attempt=%d 計画ブランチを取り込み再検証 plan_head=%s"
+              % (plan_id, tid, cur, head))
+        return 6
+
     ok, question, note = merge_branch(root, plan_id, tid, branch)
     if not ok:
         return block(question, note)
@@ -723,6 +810,36 @@ def blocked_with_worktree(args, root, plan_id, plan_rel, log_rel, plan_lines, po
     return 4
 
 
+def import_plan_head(root, worktree, branch, plan_id, tid):
+    """計画ブランチの今の HEAD（H）を worktree に取り込む。(H, 問題の文面, 補足) を返す。
+
+    H が既に branch の祖先ならマージしない。失敗したら中止して文面を返す（成功なら None）。
+    """
+    r = run_git(root, "rev-parse", "HEAD")
+    head = r.stdout.strip()
+    if r.returncode != 0 or len(head) != 40:
+        fail("計画ブランチの HEAD を解決できません: %s" % r.stderr.strip())
+    if run_git(root, "merge-base", "--is-ancestor", head, branch).returncode == 0:
+        return head, None, ""
+    r = run_git(
+        worktree, "merge", "--no-ff", head, "-m", "%s/%s: 計画ブランチを取り込み" % (plan_id, tid)
+    )
+    if r.returncode == 0:
+        return head, None, ""
+    err_first = (r.stderr.strip().splitlines() or [""])[0]
+    u = run_git(worktree, "diff", "--name-only", "--diff-filter=U")
+    conflicts = [x for x in u.stdout.splitlines() if x.strip()]
+    gp = run_git(worktree, "rev-parse", "--git-path", "MERGE_HEAD").stdout.strip()
+    if gp:
+        if not os.path.isabs(gp):
+            gp = os.path.join(worktree, gp)
+        if os.path.exists(gp):
+            run_git(worktree, "merge", "--abort")
+    if conflicts:
+        return head, clean_text("計画ブランチの取り込みで衝突したファイル: %s" % ", ".join(conflicts)), "マージコンフリクト"
+    return head, clean_text("計画ブランチの取り込みに失敗した: %s" % err_first), "マージ失敗"
+
+
 RECORD_RE = r"^- \S+ \S+ %s worktree path=(.+) branch=(\S+) plan_head=([0-9a-f]{40})\s*$"
 
 
@@ -750,41 +867,13 @@ def resume_worktree(args, root, plan_id, plan_rel, log_rel, plan_lines, position
     if problem:
         return cannot(problem)
 
-    # 前回の verdict が worktree に未追跡で残っていれば、収集コミットに混ざる前に削除する
-    verdict_rel = verdict_rel_path(plan_id, tid)
-    wt_verdict = os.path.join(worktree, verdict_rel)
-    if (
-        os.path.exists(wt_verdict)
-        and run_git(worktree, "ls-files", "--error-unmatch", "--", verdict_rel).returncode != 0
-    ):
-        try:
-            os.remove(wt_verdict)
-        except OSError as exc:
-            fail("worktree の verdict を削除できません: %s" % exc)
+    remove_stale_verdict(worktree, "vault/verdicts/%s/%s.json" % (plan_id, tid))
 
     collect_worktree(worktree, plan_id, tid)
 
-    r = run_git(root, "rev-parse", "HEAD")
-    head = r.stdout.strip()
-    if r.returncode != 0 or len(head) != 40:
-        fail("計画ブランチの HEAD を解決できません: %s" % r.stderr.strip())
-    if run_git(root, "merge-base", "--is-ancestor", head, branch).returncode != 0:
-        r = run_git(
-            worktree, "merge", "--no-ff", head, "-m", "%s/%s: 計画ブランチを取り込み" % (plan_id, tid)
-        )
-        if r.returncode != 0:
-            err_first = (r.stderr.strip().splitlines() or [""])[0]
-            u = run_git(worktree, "diff", "--name-only", "--diff-filter=U")
-            conflicts = [x for x in u.stdout.splitlines() if x.strip()]
-            gp = run_git(worktree, "rev-parse", "--git-path", "MERGE_HEAD").stdout.strip()
-            if gp:
-                if not os.path.isabs(gp):
-                    gp = os.path.join(worktree, gp)
-                if os.path.exists(gp):
-                    run_git(worktree, "merge", "--abort")
-            if conflicts:
-                return cannot(clean_text("計画ブランチの取り込みで衝突したファイル: %s" % ", ".join(conflicts)))
-            return cannot(clean_text("計画ブランチの取り込みに失敗した: %s" % err_first))
+    head, problem, _note = import_plan_head(root, worktree, branch, plan_id, tid)
+    if problem:
+        return cannot(problem)
 
     new_plan = rewrite_rows(plan_lines, positions, [(tid, "todo", "doing", 1)], "")
     note = "worktree を引き継ぎ"
@@ -796,12 +885,12 @@ def resume_worktree(args, root, plan_id, plan_rel, log_rel, plan_lines, position
     try:
         commit_files(
             root, [(plan_rel, new_plan), (log_rel, new_log)],
-            "%s/%s: todo→doing" % (plan_id, tid), [plan_rel, log_rel], [verdict_rel],
+            "%s/%s: todo→doing" % (plan_id, tid), [plan_rel, log_rel],
         )
     except SystemExit:
         sys.stderr.write(
             "[transition] worktree 側の計画ブランチの取り込みは取り消していません。"
-            "状態のコミットだけ失敗したため、計画票・log・verdict は元に戻しました\n"
+            "状態のコミットだけ失敗したため、計画票と log は元に戻しました\n"
         )
         raise
     print(
@@ -857,14 +946,19 @@ def main(argv):
         row = by_id[tid]
         old = row["status"]
         olds.add(old)
-        if (old, target) not in TRANSITIONS:
+        if args.keep_attempt:
+            if old != target:
+                fail("%s: --keep-attempt は status が %s の時だけ行えます（今は %s）" % (tid, target, old))
+        elif (old, target) not in TRANSITIONS:
             fail("%s: %s→%s は遷移表にありません" % (tid, old, target))
         try:
             cur = int(row["attempt"])
         except ValueError:
             fail("%s: attempt が整数ではありません: %r" % (tid, row["attempt"]))
         cur_attempts[tid] = cur
-        if old == "todo":
+        if args.keep_attempt:
+            new_attempt = cur
+        elif old == "todo":
             for dep in [x.strip() for x in row["after"].split(",")]:
                 if dep in ("", "-"):
                     continue
@@ -902,6 +996,9 @@ def main(argv):
             for tid, reason in bad:
                 sys.stderr.write("[transition] %s/%s: %s\n" % (plan_id, tid, reason))
             sys.exit(1)
+
+    if old_all == "todo":
+        clear_stale_verdicts(root, plan_id, args.id_list)
 
     if args.resume_worktree:
         return resume_worktree(
@@ -961,14 +1058,7 @@ def main(argv):
         paths += ["vault/verdicts/%s/%s.json" % (plan_id, tid) for tid in args.id_list]
     subject = "%s/%s: %s→%s" % (plan_id, ",".join(args.id_list), old_all, target)
 
-    # 着手（todo→doing）では、前回の verdict を削除する（古い PASS で done にできないように）
-    deletes = []
-    if (old_all, target) == ("todo", "doing"):
-        deletes = [verdict_rel_path(plan_id, tid) for tid in args.id_list]
-
-    commit_files(
-        root, [(plan_rel, new_plan_bytes), (log_rel, new_log_bytes)], subject, paths, deletes
-    )
+    commit_files(root, [(plan_rel, new_plan_bytes), (log_rel, new_log_bytes)], subject, paths)
 
     for tid, old, new, attempt in plans:
         print("%s/%s: %s→%s attempt=%d" % (plan_id, tid, old, new, attempt))

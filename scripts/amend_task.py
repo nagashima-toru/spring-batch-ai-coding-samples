@@ -14,8 +14,7 @@
      `- `<パス>`（amend_task.py で追加）` を足す。同じパスがバッククォートで宣言済みなら
      足さず `skip <パス>（宣言済み）` を出す
   2. --replace-criterion: 「## 受け入れ基準」節の <番号> 番目の行（行頭が `- ` か `数字. `）を
-     `- <文>` の1行に置き換える（<文> の改行は空白にし、`|` はそのまま書く）。
-     基準の追加・削除はしない
+     `- <文>` の1行に置き換える（<文> の改行は空白に置き換え、`|` は置き換えない）。基準の追加・削除はしない
   3. vault/log/<計画ID>.md に `- <日時> <id> amend <要約>` を1行追記する（`→` は含めない）
   4. タスク票と log だけを `git commit -m "<計画ID>/<id>: amend"` する
 
@@ -46,6 +45,11 @@ _hooklib = transition._hooklib
 FORBIDDEN_PREFIXES = ("vault/plans/", "vault/log/", "vault/verdicts/")
 ALLOWED_STATUS = ("blocked", "todo")
 CRITERION_RE = re.compile(r"^(- |\d+\. )")
+
+
+def criterion_text(s):
+    """基準の文を1行にする。改行だけを空白1つにし、前後の空白を除く（`|` は残す）。"""
+    return re.sub(r"\r\n|\r|\n", " ", s).strip()
 
 
 def fail(msg):
@@ -214,7 +218,7 @@ def main(argv):
                     if seen == num:
                         body = lines[i].rstrip("\r\n")
                         eol = lines[i][len(body):] or "\n"
-                        lines[i] = "- %s%s" % (re.sub(r"\r\n|\r|\n", " ", text).strip(), eol)
+                        lines[i] = "- %s%s" % (criterion_text(text), eol)
                         break
             out.append("replace criterion %d" % num)
             summary.append("基準差し替え=%d" % num)
