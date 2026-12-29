@@ -1,0 +1,34 @@
+{
+  "task": "P-20261229-blank-key/T-03",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 23:18",
+  "criteria": [
+    {
+      "text": "`/code-review` で計画の差分に致命的な指摘が残っていない（`vault/rules/verifier/code-review.md` に従って判定する）",
+      "ok": true,
+      "note": "参照ルール: vault/rules/verifier/code-review.md。実行: Skill `code-review`（対象 .claude/worktrees/agent-a9c87da304f18ece7、範囲 `git diff --merge-base main`、計画一式4種を除く、引数指定なし）。対象は4ファイル（Reader・同テスト・docs/architecture.md・ResumeByPosition.tla）。区分ごとの件数: Must 0件、Should 3件、Ask 0件（いずれも code-review の severity は nit）。(1) クラス Javadoc と architecture.md §6.1 の限界の列挙が、キー無しの行が1件消える場合を網羅していない (2) keyOf の型が Function<T, String> のままで null を返す契約と合わない (3) 前の版が空文字キーを保存した実行のリスタートが止まり、メッセージの対処では再開できない（人が決めた仕様）。(1) は文書の記述漏れで、行を読まない動き自体は照合の方法に由来し、この差分が生むものではないため致命的としない"
+    },
+    {
+      "text": "batch-core のビルドが成功する（`./mvnw clean verify -DskipITs -pl batch-core 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS'` が `1`）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -pl batch-core`（worktree 内） / 出力: 終了コード0、`^\\[INFO\\] BUILD SUCCESS` が1件、Tests run: 226, Failures: 0, Errors: 0"
+    },
+    {
+      "text": "部品を使う batch-sample を含む全モジュールのビルドが成功する（`./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS'` が `1`）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -Djacoco.haltOnFailure=false`（worktree 内） / 出力: 終了コード0、`^\\[INFO\\] BUILD SUCCESS` が1件、テスト失敗0"
+    },
+    {
+      "text": "テストメソッド名がすべて「条件＿期待結果」の形である（`grep -cP '^    void (?!.*＿)' batch-core/src/test/java/com/example/batch/core/item/ResumeKeyCheckingItemReaderTest.java` が `0`）",
+      "ok": true,
+      "note": "実行コマンド: `grep -cP '^    void (?!.*＿)' .../ResumeKeyCheckingItemReaderTest.java` / 出力: 0。`grep -nE 'void |@Test'` でも @Test のメソッド名はすべて「条件＿期待結果」の形"
+    },
+    {
+      "text": "古い参照がリポジトリに残っていない（`git grep -l 'Issue #138・#139 の PR' -- . ':!vault'` の出力が空）",
+      "ok": true,
+      "note": "実行コマンド: `git grep -l 'Issue #138・#139 の PR' -- . ':!vault'` / 出力: 空（終了コード1）"
+    }
+  ],
+  "reasons": []
+}
