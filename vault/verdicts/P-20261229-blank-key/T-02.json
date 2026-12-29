@@ -1,0 +1,39 @@
+{
+  "task": "P-20261229-blank-key/T-02",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 23:12",
+  "criteria": [
+    {
+      "text": "方式設計書 §6.1 の `ResumeKeyCheckingItemReader` の箇条に、決定済みの限界2つが短く書かれ、詳しくは同クラスの Javadoc を見るよう案内している",
+      "ok": true,
+      "note": "実行コマンド: `git diff --merge-base work/p-20261229-blank-key -- . ':!vault'` と `sed -n 175,190p docs/architecture.md` / 出力: §6.1（171行目の節）のアンカーの箇条の直後188-190行目に、キー無しの行が2件以上消えた場合と、再開位置のキー無しの行が別のキー無しの行に入れ替わった場合の2つと「`ResumeKeyCheckingItemReader` のクラス Javadoc を参照する」がある"
+    },
+    {
+      "text": "方式設計書 §6.1 の追記に Issue 番号がある（`grep -c 'Issue #172' docs/architecture.md` が `1`）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'Issue #172' docs/architecture.md` / 出力: 1（該当は188行目で、今回の追記の中）"
+    },
+    {
+      "text": "方式設計書 §6.1 のキー無しの行の説明（空文字・空白だけのキーの扱いを含む）が、T-01 の後の `ResumeKeyCheckingItemReader` の実装・Javadoc と矛盾していない",
+      "ok": true,
+      "note": "確認方法: docs/architecture.md 184-190行目と batch-core/src/main/java/com/example/batch/core/item/ResumeKeyCheckingItemReader.java を突き合わせた / 出力: 実装の businessKeyOf は null・isBlank() をキー無し（NULL_KEY）にし、§6.1 の「null・空文字・空白だけの行は決まった値」と一致。限界2つは Javadoc の箇条と同じ内容"
+    },
+    {
+      "text": "TLA+ のコメントが「コードは PR #149」になっている（`grep -c 'コードは PR #149' docs/tla/restart-resume/ResumeByPosition.tla` が `1`）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'コードは PR #149' docs/tla/restart-resume/ResumeByPosition.tla` / 出力: 1（差分では59行目の ReadStepEc のコメント）"
+    },
+    {
+      "text": "古い参照がリポジトリに残っていない（`git grep -l 'Issue #138・#139 の PR' -- . ':!vault'` の出力が空）",
+      "ok": true,
+      "note": "実行コマンド: `git grep -l 'Issue #138・#139 の PR' -- . ':!vault'` / 出力: 空（終了コード1）"
+    },
+    {
+      "text": "TLA+ の仕様の変更はコメントの1行だけである（`git diff --merge-base work/p-20261229-blank-key --numstat -- docs/tla/restart-resume/ResumeByPosition.tla` が1行追加・1行削除を示す）",
+      "ok": true,
+      "note": "実行コマンド: `git diff --merge-base work/p-20261229-blank-key --numstat -- docs/tla/restart-resume/ResumeByPosition.tla` / 出力: 1 1。差分は `\\*` で始まるコメント行の参照の置き換えのみ"
+    }
+  ],
+  "reasons": []
+}
