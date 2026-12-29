@@ -1,0 +1,44 @@
+{
+  "task": "P-20261229-region-warning-followup/T-01",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 17:10",
+  "criteria": [
+    {
+      "text": "`AnnouncementNotifyJobIT` の #141 のテストが、2回目の実行の後・3回目の実行の前に、JobRepository から読み直した2回目の実行の Step2 について、1回目とは別の StepExecution であること・件数が2であること・件数を書いた実行の ID が1回目の Step2 の ID であることをアサートしている（コードを読んで確かめる。補助: `grep -c 'STEP_CONTEXT_KEY_REGION_ERROR_COUNT_STEP_EXECUTION_ID' batch-sample/src/test/java/com/example/batch/sample/job_announcement_notify/AnnouncementNotifyJobIT.java` が1以上）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'STEP_CONTEXT_KEY_REGION_ERROR_COUNT_STEP_EXECUTION_ID' batch-sample/src/test/java/com/example/batch/sample/job_announcement_notify/AnnouncementNotifyJobIT.java` / 出力: 1。コードを読んで確認: second の FAILED アサート直後（実行3の restart より前）に jobRepository.getLastStepExecution で Step2 を読み直し、ID が firstRegionCheck と異なること・件数が 2・件数を書いた実行の ID が firstRegionCheck.getId() であることをアサートしている"
+    },
+    {
+      "text": "ID のキーの文字列を直書きしているのは定数の定義だけである（`grep -rl 'regionErrorCountStepExecutionId' batch-sample/src` の出力が `AnnouncementRegionCheckTasklet.java` の1行だけ）",
+      "ok": true,
+      "note": "実行コマンド: `grep -rl 'regionErrorCountStepExecutionId' batch-sample/src` と `grep -rn` / 出力: AnnouncementRegionCheckTasklet.java の1件のみ（39行目の定数定義）"
+    },
+    {
+      "text": "`AnnounceRegionWarning.tla` の「実装:」の注記が、putLong での ID の記録と、ID の照合（CheckOwner = TRUE に対応）に触れている（`grep -c 'putLong' docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla` と `grep -c '一致する実行の件数だけを合計。CheckOwner = TRUE に対応' docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla` がどちらも `1`）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c 'putLong'` と `grep -c '一致する実行の件数だけを合計。CheckOwner = TRUE に対応'`（対象 AnnounceRegionWarning.tla） / 出力: 1、1。差分でも「実装:」の注記が putLong での ID 記録と ID の照合に触れている"
+    },
+    {
+      "text": "`docs/tla/README.md` は #141 の行の対応欄だけが PR #145 に変わっている（`grep -c '^. #141 .* PR #145 .' docs/tla/README.md` が `1`、`grep -rl 'Issue #141 の PR' docs` の出力が空、`git diff --merge-base work/p-20261229-region-warning-followup --numstat -- docs/tla/README.md` が追加1・削除1）",
+      "ok": true,
+      "note": "実行コマンド: `grep -c '^. #141 .* PR #145 .' docs/tla/README.md`、`grep -rl 'Issue #141 の PR' docs`、`git diff --merge-base work/p-20261229-region-warning-followup --numstat -- docs/tla/README.md` / 出力: 1、空、1 1。差分は #141 の行の対応欄のみ"
+    },
+    {
+      "text": "全体のビルドが成功する（`./mvnw clean verify 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS$'` が `1`）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify`（出力をログに保存して grep） / 出力: 終了コード 0、`^[INFO] BUILD SUCCESS$` が 1件。参考（vault/rules/verifier/build-verification.md）: `-DskipITs -Djacoco.haltOnFailure=false` と `-DskipITs -pl batch-core` も終了コード 0・BUILD SUCCESS"
+    },
+    {
+      "text": "上のビルドの後、`AnnouncementNotifyJobIT` の8件が Skip なしで成功している（`grep -c 'Tests run: 8, Failures: 0, Errors: 0, Skipped: 0' batch-sample/target/failsafe-reports/com.example.batch.sample.job_announcement_notify.AnnouncementNotifyJobIT.txt` が `1`）",
+      "ok": true,
+      "note": "実行コマンド: 上のビルド後に AnnouncementNotifyJobIT.txt を cat と `grep -c` / 出力: Tests run: 8, Failures: 0, Errors: 0, Skipped: 0（一致 1件）"
+    },
+    {
+      "text": "TLA+ のモデル検査が全件期待どおりである（`bash scripts/tla-check.sh 2>&1 | tail -1` が `TLA+ モデル検査: 38 件中 38 件が期待どおり`）",
+      "ok": true,
+      "note": "実行コマンド: `bash scripts/tla-check.sh`（末尾1行を確認） / 出力: 終了コード 0、`TLA+ モデル検査: 38 件中 38 件が期待どおり`"
+    }
+  ],
+  "reasons": []
+}
