@@ -19,7 +19,7 @@ GitHub Issue #150 と #152（TLA+ の文書とルールの手直し）をまと�
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
 | T-01 | done | 1 | - | docs/tla/README.md の §2・§7 を Issue #152 の指摘6件のとおりに直す | |
-| T-02 | review | 1 | - | 直し方を誤らせた変種で違反が出ることを確かめる基準を planner ルールと設計の Skill に入れる（Issue #150） | |
+| T-02 | done | 1 | - | 直し方を誤らせた変種で違反が出ることを確かめる基準を planner ルールと設計の Skill に入れる（Issue #150） | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
