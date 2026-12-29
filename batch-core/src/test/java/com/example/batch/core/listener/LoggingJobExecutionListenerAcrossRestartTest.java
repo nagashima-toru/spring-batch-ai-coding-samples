@@ -130,6 +130,43 @@ class LoggingJobExecutionListenerAcrossRestartTest {
     }
 
     @Test
+    void リスタートで累計が増えた場合＿最後の実行の累計だけを使う() {
+        JobInstance instance = new JobInstance(1L, "testJob");
+        JobExecution previous = previousExecutionWithOneSkip(instance);
+        JobExecution current = currentExecutionWithThreeSkipsInTotal(instance);
+        // JobRepository は同じ JobInstance の実行を新しい順に返す
+        when(jobRepository.getJobExecutions(instance)).thenReturn(List.of(current, previous));
+
+        runner.run(context -> {
+            LoggingJobExecutionListener listener = context.getBean(LoggingJobExecutionListener.class);
+
+            List<String> warnings = captureWarnings(() -> listener.afterJob(current));
+
+            // 前回の累計1でも、足した4でもなく、最後の実行の累計3
+            assertThat(warnings).containsExactly(
+                    "Skipが発生したため警告終了とします: skipCount=2 cumulativeSkipCount=3");
+        });
+    }
+
+    @Test
+    void リスタートで累計が増えJobRepositoryが実行を古い順に返す場合＿最後の実行の累計だけを使う() {
+        JobInstance instance = new JobInstance(1L, "testJob");
+        JobExecution previous = previousExecutionWithOneSkip(instance);
+        JobExecution current = currentExecutionWithThreeSkipsInTotal(instance);
+        // 最後の実行は返る順ではなく StepExecution の ID で決まる（方式設計 §5.3）
+        when(jobRepository.getJobExecutions(instance)).thenReturn(List.of(previous, current));
+
+        runner.run(context -> {
+            LoggingJobExecutionListener listener = context.getBean(LoggingJobExecutionListener.class);
+
+            List<String> warnings = captureWarnings(() -> listener.afterJob(current));
+
+            assertThat(warnings).containsExactly(
+                    "Skipが発生したため警告終了とします: skipCount=2 cumulativeSkipCount=3");
+        });
+    }
+
+    @Test
     void 累計を持つStepの実行が無く今回のSkipも0件の場合＿警告終了にしない() {
         JobInstance instance = new JobInstance(1L, "testJob");
         LocalDateTime start = LocalDateTime.now().minusMinutes(10);
@@ -162,6 +199,25 @@ class LoggingJobExecutionListenerAcrossRestartTest {
 
             assertThat(current.getExitStatus().getExitCode()).isEqualTo(ExitStatus.COMPLETED.getExitCode());
         });
+    }
+
+    /** 前回の実行：取込 Step が Skip 1件のチャンクをコミットした後（累計1）で失敗した。 */
+    private static JobExecution previousExecutionWithOneSkip(JobInstance instance) {
+        JobExecution previous = failedExecution(1L, instance, LocalDateTime.now().minusMinutes(10));
+        previous.addStepExecution(importStepExecution(10L, previous, BatchStatus.FAILED, 1L, 1L));
+        return previous;
+    }
+
+    /** 今回の実行（リスタート）：取込 Step が続きから動いて2件 Skip し（累計は前回の1と合わせて3）、完走した。 */
+    private static JobExecution currentExecutionWithThreeSkipsInTotal(JobInstance instance) {
+        LocalDateTime start = LocalDateTime.now().minusMinutes(5);
+        JobExecution current = new JobExecution(2L, instance, new JobParameters());
+        current.setStatus(BatchStatus.COMPLETED);
+        current.setExitStatus(ExitStatus.COMPLETED);
+        current.setStartTime(start);
+        current.setEndTime(start.plusMinutes(1));
+        current.addStepExecution(importStepExecution(20L, current, BatchStatus.COMPLETED, 3L, 2L));
+        return current;
     }
 
     private static JobExecution failedExecution(long id, JobInstance instance, LocalDateTime start) {
