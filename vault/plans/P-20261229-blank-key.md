@@ -1,6 +1,6 @@
 ---
 id: P-20261229-blank-key
-status: approved
+status: done
 ---
 # ゴール
 GitHub Issue #171・#172・#169 項目1・#162 項目2 を1本の PR でまとめて直す。
