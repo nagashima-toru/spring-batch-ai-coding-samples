@@ -1,0 +1,41 @@
+{
+  "task": "P-20261229-announce-docs-followup/T-02",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 18:32",
+  "criteria": [
+    {
+      "text": "`/code-review` で計画の差分に致命的な指摘が残っていない（`vault/rules/verifier/code-review.md` に従って判定する）",
+      "ok": true,
+      "note": "Skill `code-review`（対象 worktree で `git diff --merge-base main`、計画一式4種を除く）を実行。ルール vault/rules/verifier/code-review.md の区分で [Must] 0件、[Ask] 0件、[Should] 相当以下 2件（ANNOUNCE-001.md の §6 の観点が次回の定期実行より前の是正を前提とする点、§5 でジョブの実行が STARTED で残り得る点。どちらも nit）、差分の外 1件。対象外（既存コード）: docs/tla/restart-resume/ResumeByPosition.tla 43行のコメントに「Issue #138・#139 の PR」が残っている（PR #149 への置き換え漏れ。決定済みでゴールの範囲外）"
+    },
+    {
+      "text": "設計書 §5 に是正手順が残っている。`sed -n '/^## 5/,/^## 6/p' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md | grep -c '是正手順は、完了していない Step の実行'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 基準の `sed ... | grep -c` を worktree で実行 / 出力: 1"
+    },
+    {
+      "text": "設計書 §6 にテスト観点の行が残っている。`sed -n '/^## 6/,/^## 7/p' docs/projects/announcement-notification/detail-design/ANNOUNCE-001.md | grep -c 'Step2 のコミット結果が不明な場合（Issue #143）'` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 基準の `sed ... | grep -c` を worktree で実行 / 出力: 1"
+    },
+    {
+      "text": "仕様の注記が残っている。`grep -c 'ID のキーが無い改修前の実行は件数をそのまま数える' docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 基準の `grep -c` を worktree で実行 / 出力: 1"
+    },
+    {
+      "text": "このタスクでの仕様の変更は、あっても行頭が `\\*` のコメント行だけである。`git diff --merge-base work/p-20261229-announce-docs-followup -- docs/projects/announcement-notification/tla/AnnounceRegionWarning.tla | grep -cE '^[+-][^\\\\+-]'` が `0`",
+      "ok": true,
+      "note": "実行コマンド: 基準の `git diff ... | grep -cE` を worktree で実行 / 出力: 0。`git show --stat HEAD` でも T-02 の収集コミットは ANNOUNCE-001.md と T-02.md だけで .tla は変えていない"
+    },
+    {
+      "text": "`bash scripts/tla-check.sh 2>&1 | tail -1` が「TLA+ モデル検査: 38 件中 38 件が期待どおり」になる（直し方を誤らせた変種 MC_region_dup で LoggedCountExact の違反が出ることを含む）。環境の都合で実行できない時は、その理由が「進捗」に書かれている",
+      "ok": true,
+      "note": "実行コマンド: `bash scripts/tla-check.sh`（worktree、終了コード0） / 出力の末尾: TLA+ モデル検査: 38 件中 38 件が期待どおり。`OK docs/projects/announcement-notification/tla/MC_region_dup.cfg: Invariant:LoggedCountExact` を確認"
+    }
+  ],
+  "reasons": [
+    "対象外（既存コード）: docs/tla/restart-resume/ResumeByPosition.tla 43行のコメントに「Issue #138・#139 の PR」が残っている（PR #149 に直すのは別対応。決定済みでこの計画の範囲外）"
+  ]
+}

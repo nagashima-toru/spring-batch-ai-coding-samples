@@ -20,7 +20,7 @@ GitHub Issue #159（お知らせ通知の設計書などの記載漏れ3件。�
 | id | status | attempt | after | title | question |
 |---|---|---|---|---|---|
 | T-01 | done | 1 | - | ANNOUNCE-001 の設計書・TLA+ の注記・TLA+ README の記載漏れを直す | |
-| T-02 | review | 1 | T-01 | 計画の差分が `/code-review` を通過する | |
+| T-02 | done | 1 | T-01 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
 - 各タスクに成果物と受け入れ基準が1つずつある
