@@ -21,9 +21,25 @@
 (* CheckKey は Issue #135 の修正案: コミットごとに最後に読んだ行のキーも保存し、 *)
 (* リスタートで読み飛ばした末尾の行のキーが一致しなければ異常終了する。         *)
 (***************************************************************************)
-\* 実装（Issue #135・PR #137）は batch-core の ResumeKeyCheckingItemReader。再開位置の要素のキーに加え、
-\* 業務キーを持たない要素で止まった場合のためにアンカー（それより前で最後に業務キーを持っていた要素）も
-\* 照合する。このモデルは再開位置のキーだけを照合し、キーは一意として扱う。方式設計書 §6.1 を参照。
+\* 実装（Issue #135・PR #137、アンカーの復元は Issue #161）は batch-core の ResumeKeyCheckingItemReader。再開位置の
+\* 要素のキーに加え、業務キーを持たない要素で止まった場合のためにアンカー（それより前で最後に業務キーを持っていた要素）の
+\* 位置とキーも保存して照合する（方式設計書 §6.1）。このモデルは次のように表す。
+\*   - 業務キーを持たない行は KeylessRows。キー無しの行どうしは区別できない同じキー（KeyOf）として照合する。
+\*     業務キーは行 ID で表し、一意として扱う
+\*   - memAnchor はメモリ上のアンカー、savedAnchor はコミットで Step の EC に保存したアンカー（位置0は無し）
+\*   - 読んだ行が業務キーを持つ時（read）: メモリ上のアンカーをその行にし、保存するアンカーは無しにする（update。
+\*     再開位置の行そのものがアンカーのため）。キー無しの時: メモリ上のアンカーは変えず、それを保存する
+\*   - 取込 Step をやり直すリスタート（open）: RestoreAnchor が TRUE なら、再開位置の行が業務キーを持てばメモリ上の
+\*     アンカーをその位置とキーにし、それ以外は保存したアンカーにする（Issue #161 の修正）。FALSE は直す前の形で、
+\*     常に保存したアンカーにする（業務キーを持つ行で再開した後、キー無しの行だけを読んでコミットするとアンカーを失う）
+\*   - KeylessRows が空の構成ではアンカーは保存も照合もされないため、メモリ上のアンカーも無しに固定する（Mem）
+\* KeylessRows と RestoreAnchor は定数ではなく定義にして、使う構成だけ cfg の <- で差し替える。
+\*
+\* アンカーで照合しても残る限界（どちらも Issue #161 の修正の範囲外）:
+\*   1. アンカーと再開位置の間のキー無しの行が2件以上消えると、後ろの業務キーを持つ行が再開位置より前にずれて、
+\*      読まれないことがありうる（MC_keyless_anchor の入力はキー無しの行が隣り合わないので、この限界に当たらない）
+\*   2. 再開位置のキー無しの行が消え、別のキー無しの行がその位置に来ると、その行を読まないことがありうる
+\*      （NoLostSurvivor の対象から KeylessRows を除いた理由）
 \*
 \* JobEcWindow は、Step の完了の記録から Job の ExecutionContext（以下 Job EC）の保存までの間に
 \* プロセスが落ちうるか（方式設計書 §6.1・§6.4 の「落ちる時点」）。前提にした Spring Batch 6.1.0 の保存順
@@ -96,7 +112,9 @@ VARIABLES
     skipped,        \* Skip してエラーレコードファイルへ退避した行
     committedSkips, \* コミット済みの Skip 件数の累計（真の値。Skip 上限の判定に使う）
     execSkips,      \* 今回の実行の Skip 件数（今回の JobExecution の取込 Step の skipCount。飛ばされたら 0）
-    lastKey,        \* コミット済みの最後の行のキー（0 は無し）
+    lastKey,        \* コミット済みの最後の行のキー（行 ID。0 は無し。照合では KeyOf を通して比べる）
+    memAnchor,      \* メモリ上のアンカー: [pos |-> 位置, key |-> 業務キー]（位置0は無し）
+    savedAnchor,    \* コミットで Step の EC に保存したアンカー（形は memAnchor と同じ）
     status,         \* "running" | "failed" | "completed" | "countNG" | "countMissing" | "resumeNG"
     pc,             \* 次にすること: "count" 件数 API を呼んでコミット / "countDone" 件数 Step の afterStep と完了の記録 /
                     \*   "countJobEc" 件数 Step の Job EC の保存 / "import" 取込 Step /
@@ -115,7 +133,20 @@ VARIABLES
 
 vars == <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips,
           lastKey, status, pc, countDone, importDone, apiCount, stepExecs, memJobEc, dbJobEc,
-          warned, checked, restarts, mutations>>
+          warned, checked, restarts, mutations, memAnchor, savedAnchor>>
+
+anchors == <<memAnchor, savedAnchor>>
+
+\* 業務キーを持たない行。使う構成だけ cfg の <- で差し替える
+KeylessRows == {}
+\* TRUE: リスタートで、再開位置の行が業務キーを持てばアンカーをその行にする（Issue #161 の修正）。直す前は FALSE
+RestoreAnchor == TRUE
+
+\* 照合に使うキー。キー無しの行はすべて同じ値（0）にする
+KeyOf(x) == IF x \in KeylessRows THEN 0 ELSE x
+NoAnchor == [pos |-> 0, key |-> 0]
+\* メモリ上のアンカーにする値。キー無しの行が無ければ使われないので、無しにする
+Mem(a) == IF KeylessRows = {} THEN NoAnchor ELSE a
 
 Range(s) == {s[i] : i \in 1..Len(s)}
 Remove(s, i) == SubSeq(s, 1, i - 1) \o SubSeq(s, i + 1, Len(s))
@@ -165,6 +196,8 @@ Init ==
     /\ committedSkips = 0
     /\ execSkips = 0
     /\ lastKey = 0
+    /\ memAnchor = NoAnchor
+    /\ savedAnchor = NoAnchor
     /\ status = "running"
     /\ pc = IF CountStep THEN "count" ELSE "import"
     /\ countDone = ~CountStep
@@ -191,6 +224,7 @@ CallCountApi ==
     /\ pc' = "countDone"
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips, lastKey,
                    status, countDone, importDone, memJobEc, dbJobEc, warned, checked, restarts, mutations>>
+    /\ UNCHANGED anchors
 
 \* 件数 Step の afterStep（直す前は ExecutionContextPromotionListener が件数をメモリ上の Job EC へ写す）と、
 \* StepExecution を COMPLETED で保存する
@@ -202,6 +236,16 @@ FinishCount ==
     /\ pc' = "countJobEc"
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips, lastKey,
                    status, importDone, apiCount, stepExecs, dbJobEc, warned, checked, restarts, mutations>>
+    /\ UNCHANGED anchors
+
+\* 次の位置の行 x を読んでコミットする時のアンカー。x が業務キーを持てばメモリ上のアンカーを x にして保存はしない。
+\* キー無しならメモリ上のアンカーを変えず、それを保存する（read・update）
+CommitAnchor(x) ==
+    IF x \in KeylessRows
+    THEN /\ savedAnchor' = memAnchor
+         /\ UNCHANGED memAnchor
+    ELSE /\ memAnchor' = Mem([pos |-> pos + 1, key |-> x])
+         /\ savedAnchor' = NoAnchor
 
 \* 次の1件を読んで1チャンクとしてコミットする（Skip 上限を超えたらロールバックして失敗）。
 \* コミットで、取込 Step の EC に Skip の累計（CumulativeBusinessSkipPolicy.update）と取得件数
@@ -217,12 +261,14 @@ ReadNext ==
              THEN /\ status' = "failed"
                   /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped,
                                  committedSkips, execSkips, lastKey, stepExecs, restarts, mutations>>
+                  /\ UNCHANGED anchors
              ELSE /\ pos' = pos + 1
                   /\ readCount' = readCount + 1
                   /\ skipped' = skipped \cup {x}
                   /\ committedSkips' = committedSkips + 1
                   /\ execSkips' = execSkips + 1
                   /\ lastKey' = x
+                  /\ CommitAnchor(x)
                   /\ stepExecs' = [stepExecs EXCEPT
                                       ![Cur].ec.skip = IF Cumulative THEN {committedSkips + 1} ELSE {},
                                       ![Cur].ec.read = IF CountCheck THEN {readCount + 1} ELSE {}]
@@ -231,6 +277,7 @@ ReadNext ==
               /\ readCount' = readCount + 1
               /\ written' = written \cup {x}
               /\ lastKey' = x
+              /\ CommitAnchor(x)
               /\ stepExecs' = [stepExecs EXCEPT
                                   ![Cur].ec.skip = IF Cumulative THEN {committedSkips} ELSE {},
                                   ![Cur].ec.read = IF CountCheck THEN {readCount + 1} ELSE {}]
@@ -273,6 +320,7 @@ FinishImport ==
                  /\ checked' = Checked(ec)
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips,
                    execSkips, lastKey, countDone, apiCount, stepExecs, restarts, mutations>>
+    /\ UNCHANGED anchors
 
 \* Step.execute が戻った後に、SimpleStepHandler が Job EC を保存する（件数 Step・取込 Step の後）。
 \* 件数 Step の後は続けて取込 Step を始める（StepExecution を作って保存する）
@@ -288,6 +336,7 @@ SaveJobEC ==
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips,
                    lastKey, status, countDone, importDone, apiCount, memJobEc, warned, checked,
                    restarts, mutations>>
+    /\ UNCHANGED anchors
 
 EndJob ==
     /\ status = "running"
@@ -299,6 +348,7 @@ EndJob ==
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, execSkips,
                    lastKey, countDone, importDone, apiCount, stepExecs, memJobEc, dbJobEc,
                    restarts, mutations>>
+    /\ UNCHANGED anchors
 
 \* プロセスが落ちる・DB 障害などで失敗する（コミット済みの状態と保存済みの Job EC・StepExecution は残る。
 \* メモリ上の Job EC は Restart で保存した値に戻す）
@@ -308,12 +358,24 @@ Crash ==
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips,
                    execSkips, lastKey, pc, countDone, importDone, apiCount, stepExecs, memJobEc, dbJobEc,
                    warned, checked, restarts, mutations>>
+    /\ UNCHANGED anchors
 
 \* 同じパラメータでリスタート。Job EC は保存した値から始め、COMPLETED でない最初の Step から実行する。
 \* 再実行する Step の StepExecution は、前回の実行の EC の写しで始まる（NewExec）。
 \* 取込 Step をやり直すときは、保存した件数 pos だけ読み飛ばして続きから読む。
-\* CheckKey のときは、読み飛ばした末尾（pos 件目）の行のキーを照合し、違えば異常終了する
-KeyMismatch == CheckKey /\ pos > 0 /\ (pos > Len(src) \/ src[pos] # lastKey)
+\* CheckKey のときは、読み飛ばした末尾（pos 件目）の行のキーと、保存したアンカーがあればその位置の行のキーを照合し、
+\* 違えば異常終了する
+KeyMismatch ==
+    /\ CheckKey
+    /\ pos > 0
+    /\ \/ pos > Len(src)
+       \/ KeyOf(src[pos]) # KeyOf(lastKey)
+       \/ savedAnchor.pos > 0 /\ KeyOf(src[savedAnchor.pos]) # savedAnchor.key
+\* 取込 Step をやり直す時のメモリ上のアンカー（open）
+AnchorAtOpen ==
+    IF RestoreAnchor /\ pos \in 1..Len(src) /\ src[pos] \notin KeylessRows
+    THEN [pos |-> pos, key |-> src[pos]]
+    ELSE savedAnchor
 Restart ==
     /\ status = "failed"
     /\ restarts < MaxRestarts
@@ -321,18 +383,20 @@ Restart ==
        THEN /\ status' = "running"
             /\ pc' = "count"
             /\ stepExecs' = Append(stepExecs, NewExec("count"))
+            /\ UNCHANGED memAnchor
        ELSE IF ~importDone
        THEN /\ status' = IF KeyMismatch THEN "resumeNG" ELSE "running"
             /\ pc' = "import"
             /\ stepExecs' = Append(stepExecs, NewExec("import"))
+            /\ memAnchor' = Mem(AnchorAtOpen)
        ELSE /\ status' = "running"
             /\ pc' = "end"
-            /\ UNCHANGED stepExecs
+            /\ UNCHANGED <<stepExecs, memAnchor>>
     /\ memJobEc' = dbJobEc
     /\ execSkips' = 0
     /\ restarts' = restarts + 1
     /\ UNCHANGED <<src, invalid, pos, readCount, written, skipped, committedSkips, lastKey,
-                   countDone, importDone, apiCount, dbJobEc, warned, checked, mutations>>
+                   countDone, importDone, apiCount, dbJobEc, warned, checked, mutations, savedAnchor>>
 
 \* 直しうる不正な行。CheckKey の構成では、照合キーを保存した行（lastKey。前回 Skip した不正行が再開位置にある場合）を
 \* 除く。実装（ResumeKeyCheckingItemReader）では、パースできない行のキーは行の内容のハッシュ、業務キーが空の行のキーは
@@ -359,6 +423,7 @@ Mutate ==
     /\ UNCHANGED <<pos, readCount, written, skipped, committedSkips, execSkips,
                    lastKey, status, pc, countDone, importDone, apiCount, stepExecs, memJobEc, dbJobEc,
                    warned, checked, restarts>>
+    /\ UNCHANGED anchors
 
 Next == CallCountApi \/ FinishCount \/ ReadNext \/ FinishImport \/ SaveJobEC \/ EndJob \/ Crash \/ Restart \/ Mutate
 
@@ -368,10 +433,13 @@ Spec == Init /\ [][Next]_vars
 \* 正常終了（終了コード 0 または 2）した時、Skip した件数は上限以内
 SkipLimitHolds == status = "completed" => Cardinality(skipped) <= Limit
 
-\* 正常終了した時、最初から最後まで入力にあった行は、取り込んだかエラーファイルに退避した
+\* 正常終了した時、最初から最後まで入力にあった行は、取り込んだかエラーファイルに退避した。
+\* キー無しの行（KeylessRows）は対象から除く。キー無しの行どうしは入れ替わっても照合で見分けられないため、
+\* 業務キーを持つ行だけを対象にする（例: <<1,2,3,4,5>> の3と5がキー無しで、3件読んで止まり3と4が消えると、
+\* 位置3に来た5が3と同じキーなので照合を通り、5を読まずに終わる）。KeylessRows が空の構成では全行が対象
 NoLostSurvivor ==
     status = "completed" =>
-        \A x \in Range(src) \cap Range(Input0) : x \in written \cup skipped
+        \A x \in (Range(src) \cap Range(Input0)) \ KeylessRows : x \in written \cup skipped
 \* 照合キーを保存した行（再開位置の行）以外の不正な行をその場で直すだけ（行数・キーは変わらない）なら、キーの照合で止めない
 \* （照合キーを保存した行そのものを直す変化は CheckKey の構成では表していない。FixableRows を参照）
 NoFalseReject == status # "resumeNG"

@@ -130,6 +130,19 @@ NoMissedCountNG で捕まえる。選び方を一時的に誤らせた形で、�
 件数をコミット → 完了の記録 → Job の `ExecutionContext` の保存。それぞれの間で落ちうる。件数 API は呼んだ時点の入力の
 件数を返す）。ほかの構成では、件数 Step は最初の実行で完了まで済むと抽象化している。
 
+業務キーを持たない行（定義 `KeylessRows`）と、そのために保存するアンカー（それより前で最後に業務キーを持っていた行の
+位置とキー）も表す。キー無しの行どうしは区別できない同じキーとして照合する。定義 `RestoreAnchor` は、リスタートで
+再開位置の行が業務キーを持つ時に、アンカーをその行にするか。`TRUE` は直した形（Issue #161 の修正）、`FALSE` は直す前の
+形で、保存したアンカーだけを引き継ぐ。どちらも定数ではなく定義にして、使う構成だけ cfg の `<-` で差し替える。
+`KeylessRows` が空の構成（MC_keyless_anchor・MC_keyless_anchor_lost 以外）では、アンカーは保存も照合もされない。
+
+アンカーで照合しても、次の限界が残る（仕様の冒頭のコメントにも書いた。どちらも Issue #161 の修正の範囲外）。
+
+- アンカーと再開位置の間のキー無しの行が2件以上消えると、後ろの業務キーを持つ行が再開位置より前にずれて、
+  読まれないことがありうる
+- 再開位置のキー無しの行が消え、別のキー無しの行がその位置に来ると、その行を読まないことがありうる。このため
+  NoLostSurvivor は、業務キーを持つ行だけを対象にする
+
 | 構成 | 対象 | 内容 | 期待する結果 |
 |---|---|---|---|
 | MC_skip_perexec | 4ジョブとも | Skip 上限を実行ごとに数える（Issue #128 の前） | SkipLimitHolds 違反（上限1で2件 Skip して完走） |
@@ -140,6 +153,15 @@ NoMissedCountNG で捕まえる。選び方を一時的に誤らせた形で、�
 | MC_api_delete_insert | sample05 | 前で1件消え、後ろに1件増える（Issue #135 の前） | NoLostSurvivor 違反（件数が合い、取りこぼして正常終了） |
 | MC_ann | ANNOUNCE-001 Step3 | 通知対象が減る（Issue #135 の前） | NoLostSurvivor 違反 |
 | MC_*_keycheck | 上の4つ | 再開位置のキーを照合する（`ResumeKeyCheckingItemReader`） | 違反なし。MC_file_fix_keycheck では、再開位置の行以外の不正行をその場で直すリスタートを止めないこと（NoFalseReject）も確かめる。再開位置の行そのもの（前回 Skip した不正行）を直す変化は表していない（実装ではキーが変わり照合を通らない。方式設計書 §6.1） |
+| MC_keyless_anchor | 続きから再開する Reader（`ResumeKeyCheckingItemReader`） | 業務キーを持たない行がある入力（3件目・5件目）で行が消える。再開位置の行が業務キーを持てばアンカーをその行に戻す（Issue #161 の修正。`RestoreAnchor = TRUE`） | 違反なし |
+| MC_keyless_anchor_lost | 同上 | MC_keyless_anchor と同じ入力と定数で、直す前の形（`RestoreAnchor = FALSE`。違いはこれだけ）。業務キーを持つ行で再開し、キー無しの行だけを読んでコミットすると、アンカー無しで保存する | NoLostSurvivor 違反（前の行が消えてもリスタートを通り、残った行を読まずに正常終了） |
+
+アンカーの扱いを一時的に誤らせた形でも、次のとおり違反が出ることを確かめた（誤らせた形はリポジトリに残していない）。
+
+| 誤らせた内容 | 構成 | 結果 |
+|---|---|---|
+| 保存したアンカーを照合しない | MC_keyless_anchor | NoLostSurvivor 違反（アンカーを保存していても、前の行が2件消えたリスタートを通る） |
+| リスタートで復元するアンカーの位置を1つ前にずらす | MC_keyless_anchor | NoLostSurvivor 違反（ずれた位置を保存し、前の行と間のキー無しの行が消えてもキーが一致する） |
 | MC_skip_warn | 4ジョブとも | 直した形（Step の `ExecutionContext` から読む。Issue #138 の修正）。`LoggingJobExecutionListener` が今回の実行の Skip 件数と、JobRepository から読む取込 Step の `ExecutionContext` の Skip 累計から警告を決める。Skip した Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。失敗の後に不正行をその場で直しうる。NoFalseWarn も確かめる | 違反なし |
 | MC_skip_warn_jobec | 4ジョブとも | 直す前（Job の `ExecutionContext` から読む）。累計を Step の終了時に Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれと今回の実行の Skip 件数から警告を決める。落ちる時点と入力の変化は MC_skip_warn と同じ | WarnIfSkipped 違反（Skip した行がエラーレコードファイルにあるのに、リスタートで終了コード0） |
 | MC_count_read_window | sample05 | 直した形（Step の `ExecutionContext` から読む。Issue #139 の修正）。突き合わせの Tasklet が取込 Step の `ExecutionContext` の取得件数と件数 Step の `ExecutionContext` の件数 API の件数を比べる。取込 Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。NoMissedCountNG・CountCheckNotSkipped・CountFound も確かめる | 違反なし |
@@ -201,6 +223,7 @@ blind/ の仕様とコメントはブラインド試験の原文として英語�
 | #136 | Step2 の直後に落ちると警告が出ない | announcement-notification | PR #137 |
 | #138・#139 | Skip 累計・sample05 の件数が Job の `ExecutionContext` にあり、#136 と同じ窓がある | restart-resume（直す前の形の MC_skip_warn_jobec・MC_count_read_window_jobec・MC_count_api_window_jobec で違反を確かめ、直した形の MC_skip_warn・MC_count_read_window・MC_count_api_window で違反なしを確かめる（判定は実行ごとの Step の `ExecutionContext` から実装と同じ選び方で選んだ値で行い、選び方を誤らせると違反が出ることも確かめた。§4.2）。#136 の直し方を広げてコードを読んで見つけ、後から仕様で違反を確かめた） | Issue #138・#139 の PR |
 | #141 | Step2 の再実行がコミット前に落ちると、区域エラーの件数を二重に数える（ログの件数だけ。終了コードは正しい） | announcement-notification（MC_region_dup。PR #142 の `/code-review` で見つけ、後から仕様で違反を確かめた） | PR #145 |
+| #161 | 再開位置の行が業務キーを持つリスタートの後、キー無しの行だけを読んでコミットするとアンカーを失い、前の行が消えても取りこぼしたまま正常終了する | restart-resume（直す前の形の MC_keyless_anchor_lost で違反を確かめ、直した形の MC_keyless_anchor で違反なしを確かめる。Issue #156 の対応中のコードレビューで見つけ、後から仕様で違反を確かめた） | Issue #161 の PR |
 
 ## 6. 限界
 

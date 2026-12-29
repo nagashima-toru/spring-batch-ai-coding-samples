@@ -19,6 +19,8 @@ docs/tla/restart-resume/MC_api_delete_insert.cfg	Invariant:NoLostSurvivor
 docs/tla/restart-resume/MC_api_delete_insert_keycheck.cfg	ok
 docs/tla/restart-resume/MC_ann.cfg	Invariant:NoLostSurvivor
 docs/tla/restart-resume/MC_ann_keycheck.cfg	ok
+docs/tla/restart-resume/MC_keyless_anchor.cfg	ok
+docs/tla/restart-resume/MC_keyless_anchor_lost.cfg	Invariant:NoLostSurvivor
 docs/tla/restart-resume/MC_skip_warn.cfg	ok
 docs/tla/restart-resume/MC_count_read_window.cfg	ok
 docs/tla/restart-resume/MC_count_api_window.cfg	ok
