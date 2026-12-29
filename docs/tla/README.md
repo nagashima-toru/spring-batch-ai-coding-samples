@@ -155,6 +155,12 @@ NoMissedCountNG で捕まえる。選び方を一時的に誤らせた形で、�
 | MC_*_keycheck | 上の4つ | 再開位置のキーを照合する（`ResumeKeyCheckingItemReader`） | 違反なし。MC_file_fix_keycheck では、再開位置の行以外の不正行をその場で直すリスタートを止めないこと（NoFalseReject）も確かめる。再開位置の行そのもの（前回 Skip した不正行）を直す変化は表していない（実装ではキーが変わり照合を通らない。方式設計書 §6.1） |
 | MC_keyless_anchor | 続きから再開する Reader（`ResumeKeyCheckingItemReader`） | 業務キーを持たない行がある入力（3件目・5件目）で行が消える。再開位置の行が業務キーを持てばアンカーをその行に戻す（Issue #161 の修正。`RestoreAnchor = TRUE`） | 違反なし |
 | MC_keyless_anchor_lost | 同上 | MC_keyless_anchor と同じ入力と定数で、直す前の形（`RestoreAnchor = FALSE`。違いはこれだけ）。業務キーを持つ行で再開し、キー無しの行だけを読んでコミットすると、アンカー無しで保存する | NoLostSurvivor 違反（前の行が消えてもリスタートを通り、残った行を読まずに正常終了） |
+| MC_skip_warn | 4ジョブとも | 直した形（Step の `ExecutionContext` から読む。Issue #138 の修正）。`LoggingJobExecutionListener` が今回の実行の Skip 件数と、JobRepository から読む取込 Step の `ExecutionContext` の Skip 累計から警告を決める。Skip した Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。失敗の後に不正行をその場で直しうる。NoFalseWarn も確かめる | 違反なし |
+| MC_skip_warn_jobec | 4ジョブとも | 直す前（Job の `ExecutionContext` から読む）。累計を Step の終了時に Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれと今回の実行の Skip 件数から警告を決める。落ちる時点と入力の変化は MC_skip_warn と同じ | WarnIfSkipped 違反（Skip した行がエラーレコードファイルにあるのに、リスタートで終了コード0） |
+| MC_count_read_window | sample05 | 直した形（Step の `ExecutionContext` から読む。Issue #139 の修正）。突き合わせの Tasklet が取込 Step の `ExecutionContext` の取得件数と件数 Step の `ExecutionContext` の件数 API の件数を比べる。取込 Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。NoMissedCountNG・CountCheckNotSkipped・CountFound も確かめる | 違反なし |
+| MC_count_read_window_jobec | sample05 | 直す前（Job の `ExecutionContext` から読む）。取込 Step の完了の記録の後、取得件数を Job の `ExecutionContext` に保存する前に落ちる | NoFalseCountNG 違反（取込 Step の件数は件数 API と合っているのに、リスタートの突き合わせで異常終了する） |
+| MC_count_api_window | sample05 | 直した形（Step の `ExecutionContext` から読む。Issue #139 の修正）。件数 Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。失敗の後に API 側のユーザーが1件増えうる（件数 Step の再実行で件数 API を呼び直す場合を含む）。NoFalseCountNG・NoMissedCountNG・CountFound も確かめる | 違反なし |
+| MC_count_api_window_jobec | sample05 | 直す前（Job の `ExecutionContext` から読む）。件数 Step の完了の記録の後、件数 API の件数を Job の `ExecutionContext` に保存する前に落ちる。入力の変化は MC_count_api_window と同じ | CountCheckNotSkipped 違反（リスタートで件数の突き合わせが飛ばされ、正常終了する） |
 
 アンカーの扱いを一時的に誤らせた形でも、次のとおり違反が出ることを確かめた（誤らせた形はリポジトリに残していない）。
 
@@ -162,12 +168,6 @@ NoMissedCountNG で捕まえる。選び方を一時的に誤らせた形で、�
 |---|---|---|
 | 保存したアンカーを照合しない | MC_keyless_anchor | NoLostSurvivor 違反（アンカーを保存していても、前の行が2件消えたリスタートを通る） |
 | リスタートで復元するアンカーの位置を1つ前にずらす | MC_keyless_anchor | NoLostSurvivor 違反（ずれた位置を保存し、前の行と間のキー無しの行が消えてもキーが一致する） |
-| MC_skip_warn | 4ジョブとも | 直した形（Step の `ExecutionContext` から読む。Issue #138 の修正）。`LoggingJobExecutionListener` が今回の実行の Skip 件数と、JobRepository から読む取込 Step の `ExecutionContext` の Skip 累計から警告を決める。Skip した Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。失敗の後に不正行をその場で直しうる。NoFalseWarn も確かめる | 違反なし |
-| MC_skip_warn_jobec | 4ジョブとも | 直す前（Job の `ExecutionContext` から読む）。累計を Step の終了時に Job の `ExecutionContext` に書き、`LoggingJobExecutionListener` がそれと今回の実行の Skip 件数から警告を決める。落ちる時点と入力の変化は MC_skip_warn と同じ | WarnIfSkipped 違反（Skip した行がエラーレコードファイルにあるのに、リスタートで終了コード0） |
-| MC_count_read_window | sample05 | 直した形（Step の `ExecutionContext` から読む。Issue #139 の修正）。突き合わせの Tasklet が取込 Step の `ExecutionContext` の取得件数と件数 Step の `ExecutionContext` の件数 API の件数を比べる。取込 Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。NoMissedCountNG・CountCheckNotSkipped・CountFound も確かめる | 違反なし |
-| MC_count_read_window_jobec | sample05 | 直す前（Job の `ExecutionContext` から読む）。取込 Step の完了の記録の後、取得件数を Job の `ExecutionContext` に保存する前に落ちる | NoFalseCountNG 違反（取込 Step の件数は件数 API と合っているのに、リスタートの突き合わせで異常終了する） |
-| MC_count_api_window | sample05 | 直した形（Step の `ExecutionContext` から読む。Issue #139 の修正）。件数 Step の完了の記録の後、Job の `ExecutionContext` の保存の前に落ちる。失敗の後に API 側のユーザーが1件増えうる（件数 Step の再実行で件数 API を呼び直す場合を含む）。NoFalseCountNG・NoMissedCountNG・CountFound も確かめる | 違反なし |
-| MC_count_api_window_jobec | sample05 | 直す前（Job の `ExecutionContext` から読む）。件数 Step の完了の記録の後、件数 API の件数を Job の `ExecutionContext` に保存する前に落ちる。入力の変化は MC_count_api_window と同じ | CountCheckNotSkipped 違反（リスタートで件数の突き合わせが飛ばされ、正常終了する） |
 
 ### 4.3 受注日次集計 ORDER-001（[docs/projects/order-daily-sales/tla/](../projects/order-daily-sales/tla/)）
 
