@@ -6,7 +6,7 @@ SDD（仕様駆動開発）・SSoT（設計ドキュメントを唯一の正と�
 
 ## 技術スタック
 
-Java 25 / Spring Boot 4.1 / Spring Batch 6.0 / Maven / MyBatis / Flyway / PostgreSQL 16 /
+Java 25 / Spring Boot 4.2 / Spring Batch 6.1 / Maven / MyBatis / Flyway / PostgreSQL 16 /
 Testcontainers / ECS Fargate + EventBridge（AWS）/ GitHub Actions（OIDC）
 
 ## クイックスタート
