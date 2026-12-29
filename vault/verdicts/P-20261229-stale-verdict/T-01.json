@@ -1,0 +1,47 @@
+{
+  "task": "P-20261229-stale-verdict/T-01",
+  "attempt": 1,
+  "result": "PASS",
+  "checked_at": "2026-12-29 23:11",
+  "criteria": [
+    {
+      "text": "smoke 全体が通る：`bash scripts/smoke.sh 2>&1 | tail -1` の出力が `fail=0` で終わる",
+      "ok": true,
+      "note": "実行コマンド: worktree で `bash scripts/smoke.sh > <scratchpad>/smoke.out 2>&1; tail -1` / 出力: 終了コード0、`smoke: pass=588 fail=0`"
+    },
+    {
+      "text": "「決定済み」の再現テスト11件がすべて通る：`bash scripts/smoke.sh 2>&1 | grep -c '^  ok   (transition-stale) '` が `11`",
+      "ok": true,
+      "note": "実行コマンド: 上の smoke 出力に `grep -c '^  ok   (transition-stale) '` / 出力: 11（番号 01〜11 が各1行、NG 行なし）"
+    },
+    {
+      "text": "直す前の `scripts/transition.py` で再現テスト 01・02・03・04・08・11 が NG になったことを示す smoke の出力行が、このタスク票の「進捗」にある",
+      "ok": true,
+      "note": "確認: タスク票 vault/tasks/P-20261229-stale-verdict/T-01.md の「進捗」に 01・02・03・04・07・08・11 の NG 行と `pass=581 fail=7` がある。裏取りとして scratchpad に clone し scripts/transition.py だけ分岐点の版に戻して smoke を実行 / 出力: 同じ7件が NG、`smoke: pass=581 fail=7`"
+    },
+    {
+      "text": "既存のテストの行を消したり書き換えたりしていない：`git diff --merge-base work/p-20261229-stale-verdict -- scripts/smoke.sh | grep -c '^-[^-]'` が `0`",
+      "ok": true,
+      "note": "実行コマンド: `git diff --merge-base work/p-20261229-stale-verdict -- scripts/smoke.sh | grep -c '^-[^-]'` と `--numstat` / 出力: 0、smoke.sh は 68 0（削除行なし）"
+    },
+    {
+      "text": "動きの説明が3つの文書にある：`grep -c '前回の verdict を削除' docs/vault-spec.md .claude/skills/run/SKILL.md .claude/skills/plan/SKILL.md` の各ファイルの件数が1以上",
+      "ok": true,
+      "note": "実行コマンド: `grep -c '前回の verdict を削除' docs/vault-spec.md .claude/skills/run/SKILL.md .claude/skills/plan/SKILL.md` / 出力: 4、1、1。基準が緩い: 語の件数が1以上かを数えるだけの確認コマンドで、記述の正しさは保証しない（今回は3文書の差分を読み、transition.py の動きと合うことを確認した）"
+    },
+    {
+      "text": "「計画票と log だけをコミットする」という古い説明がリポジトリの文書とスクリプトに残っていない：`grep -rn 'て、計画票と log だけをコミットする' docs scripts .claude README.md CLAUDE.md` の出力が空",
+      "ok": true,
+      "note": "実行コマンド: `grep -rn 'て、計画票と log だけをコミットする' docs scripts .claude README.md CLAUDE.md` / 出力: 空（終了コード1）。基準が緩い: 古い説明の一つの言い回しだけを grep するため、別の言い回しの古い説明は検出できない（今回は `grep -rn '計画票と log' docs scripts/transition.py .claude README.md CLAUDE.md` でも確認し、todo→doing の削除と矛盾する説明は見当たらなかった）"
+    },
+    {
+      "text": "文書の参照が壊れていない：`bash scripts/smoke.sh 2>&1 | grep -c '^  ok   (ref-1) '` が `1`",
+      "ok": true,
+      "note": "実行コマンド: 上の smoke 出力に `grep -c '^  ok   (ref-1) '` / 出力: 1"
+    }
+  ],
+  "reasons": [
+    "受け入れ基準5行目（3つの文書の語の件数）: 基準が緩い: 語の件数が1以上かを数えるだけの確認コマンドで、記述の正しさは保証しない（今回は3文書の差分を読み、transition.py の動きと合うことを確認した）",
+    "受け入れ基準6行目（古い説明が残っていない）: 基準が緩い: 古い説明の一つの言い回しだけを grep するため、別の言い回しの古い説明は検出できない（今回は `grep -rn '計画票と log' docs scripts/transition.py .claude README.md CLAUDE.md` でも確認し、todo→doing の削除と矛盾する説明は見当たらなかった）"
+  ]
+}
