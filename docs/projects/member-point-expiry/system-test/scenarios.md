@@ -204,6 +204,7 @@ Caused by: java.time.format.DateTimeParseException: Text 'not-a-date' could not 
 
 - **確認ポイント**: `pointExpiryJob`の実行記録に`COMPLETED_WITH_WARNING`（プロセス終了コード2に対応）が一件も存在しないこと（他ジョブの過去実行には存在するが本ジョブでは発生しない）
 - **証跡**: 上表（`batch.batch_job_execution` / `batch.batch_job_execution_params` の実データ）
+- **2026-12-29 追記（Issue #147）**: 本節の期待値は実施時点のもの。#147 の変更後は、終了処理で JobRepository を読めなかった時に限り終了コード2になる例外がある（詳細設計書 POINT-001 §3）。実施記録は当時のまま残す
 
 ---
 
