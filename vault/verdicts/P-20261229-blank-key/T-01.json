@@ -1,0 +1,44 @@
+{
+  "task": "P-20261229-blank-key/T-01",
+  "attempt": 2,
+  "result": "PASS",
+  "checked_at": "2026-12-29 23:11",
+  "criteria": [
+    {
+      "text": "「進捗」に、本体を直す前に再現テストを実行した結果（テスト名と、落ちたか通ったか）が書かれている",
+      "ok": true,
+      "note": "実行コマンド: `cat vault/tasks/P-20261229-blank-key/T-01.md`(worktree) / 出力: 「進捗」に本体修正前の再現テスト2件のテスト名と「落ちた」、41件中2件失敗の記載あり。修正前の処理（空文字を保存し再開位置の空文字と一致する）から見て、この2件が落ちる内容であることもテストの差分で確認した"
+    },
+    {
+      "text": "再現した場合、`keyOf` が空文字・空白だけの値を返す行を `read()` と `readOne()` の両方がキー無しとして扱い、それを確かめるテスト（空文字と空白だけの両方）がある。再現しなかった場合、本体の処理は変わらず、理由が「進捗」にある",
+      "ok": true,
+      "note": "Read相当で batch-core/src/main/java/com/example/batch/core/item/ResumeKeyCheckingItemReader.java を確認 / 出力: `businessKeyOf` が null・isBlank を null にし、read() と readOne() の両方が使う。batch-core/src/test/java/com/example/batch/core/item/ResumeKeyCheckingItemReaderTest.java に read() 側（キー無しを保存しアンカーにしない）と readOne() 側（読み直しで照合）のテストがあり、どちらも空文字と空白だけの両方を回す。`./mvnw clean verify -DskipITs -pl batch-core` で本クラス46件 失敗0"
+    },
+    {
+      "text": "再現した場合、前の版が空文字または空白だけの値を `last.key` に保存した実行と `anchor.key` に保存した実行の、どちらのリスタートも `ItemStreamException` で止まることを確かめるテストがある",
+      "ok": true,
+      "note": "`git diff --merge-base work/p-20261229-blank-key -- batch-core/src/test` / 出力: batch-core/src/test/java/com/example/batch/core/item/ResumeKeyCheckingItemReaderTest.java に、last.key に保存した場合と anchor.key に保存した場合のテストがあり、各々空文字・空白だけの両方で ItemStreamException とメッセージを確認。上記ビルドで失敗0"
+    },
+    {
+      "text": "クラス Javadoc に、`keyOf` の契約（キーが無ければ null を返す。空文字・空白だけの値もキー無しとして扱う）、前の版の保存値でリスタートが止まりうること、決定済みの限界2つが書かれ、「取りこぼさない」の説明が限界2つと矛盾していない（#171 が再現しなかった場合は、契約は実際の動きを書き、保存値の注意は不要）",
+      "ok": true,
+      "note": "batch-core/src/main/java/com/example/batch/core/item/ResumeKeyCheckingItemReader.java のクラス Javadoc を確認 / 出力: keyOf は無ければ null・空文字と空白だけもキー無し、前の版の保存値でリスタートが止まりうる（注意）、Issue #172 の限界2つを記載。「取りこぼさない」は再開位置が業務キーを持つ場合に限定し、冒頭の文も下の限界を但し書きしていて矛盾しない"
+    },
+    {
+      "text": "テストメソッド名がすべて「条件＿期待結果」の形である（`grep -cP '^    void (?!.*＿)' batch-core/src/test/java/com/example/batch/core/item/ResumeKeyCheckingItemReaderTest.java` が `0`）",
+      "ok": true,
+      "note": "実行コマンド: `grep -cP '^    void (?!.*＿)' batch-core/src/test/java/com/example/batch/core/item/ResumeKeyCheckingItemReaderTest.java` / 出力: 0。@Test の直後の void 行に ＿ の無いものも awk で0件、@Test は46件（ベース39件）"
+    },
+    {
+      "text": "既存のテストは名前の行だけが変わり、中身は変わっていない（`git diff --merge-base work/p-20261229-blank-key -- batch-core/src/test/java/com/example/batch/core/item/ResumeKeyCheckingItemReaderTest.java | grep -cP '^-(?!--)(?!    void )'` が `0`）",
+      "ok": true,
+      "note": "実行コマンド: `git diff --merge-base work/p-20261229-blank-key -- batch-core/src/test/java/com/example/batch/core/item/ResumeKeyCheckingItemReaderTest.java | grep -cP '^-(?!--)(?!    void )'` / 出力: 0。差分全体も読み、既存テストの変更は void 行だけで、追加は末尾の新規テストのみ"
+    },
+    {
+      "text": "batch-core のビルドが成功する（`./mvnw clean verify -DskipITs -pl batch-core 2>&1 | grep -c '^\\[INFO\\] BUILD SUCCESS'` が `1`）",
+      "ok": true,
+      "note": "実行コマンド: `./mvnw clean verify -DskipITs -pl batch-core` / 出力: exit=0、`^[INFO] BUILD SUCCESS` が1件、Tests run: 226, Failures: 0, Errors: 0"
+    }
+  ],
+  "reasons": []
+}
