@@ -341,6 +341,95 @@ class ResumeKeyCheckingItemReaderTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    // ---- 2回以上のリスタート（Issue #161） ----
+
+    private static ResumeKeyCheckingItemReader<String> checkingNullable(List<String> items) {
+        return new ResumeKeyCheckingItemReader<>("resume", new ListReader(items),
+                ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+    }
+
+    /** context からリスタートし、1件読んでコミットする。 */
+    private static void restartReadOneAndCommit(List<String> items, ExecutionContext context) throws Exception {
+        var reader = checkingNullable(items);
+        reader.open(context);
+        reader.read();
+        reader.update(context);
+        reader.close();
+    }
+
+    @Test
+    void 業務キーを持つ要素から再開してキー無し要素でコミットした後に入力が変われば次のリスタートは失敗する() throws Exception {
+        List<String> items = List.of("1", "2", "", "3", "");
+        ExecutionContext context = commitAfterIgnoringErrors(items, 2, ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+        restartReadOneAndCommit(items, context);
+        assertThat(context.getLong(ResumeKeyCheckingItemReader.positionKey("resume"))).isEqualTo(3L);
+
+        var restarted = checkingNullable(List.of("", "3", ""));
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("入力が変わった");
+    }
+
+    @Test
+    void キーが無い要素から再開してキー無し要素でコミットした後に入力が変われば次のリスタートは失敗する() throws Exception {
+        List<String> items = List.of("1", "", "", "3", "");
+        ExecutionContext context = commitAfterIgnoringErrors(items, 2, ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+        restartReadOneAndCommit(items, context);
+        assertThat(context.getLong(ResumeKeyCheckingItemReader.positionKey("resume"))).isEqualTo(3L);
+
+        var restarted = checkingNullable(List.of("", "", "", "3"));
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("入力が変わった");
+    }
+
+    @Test
+    void 入力が変わらなければ1件ずつコミットとリスタートを繰り返しても全要素を1回ずつ順に読む() throws Exception {
+        List<String> items = List.of("1", "2", "", "3", "", "", "4");
+        var context = new ExecutionContext();
+        List<String> read = new ArrayList<>();
+
+        String item;
+        do {
+            var reader = checkingNullable(items);
+            reader.open(context);
+            item = reader.read();
+            if (item != null) {
+                read.add(item);
+                reader.update(context);
+            }
+            reader.close();
+        } while (item != null);
+
+        assertThat(read).containsExactlyElementsOf(items);
+    }
+
+    @Test
+    void 修正前の版が保存した状態からリスタートしてキー無し要素でコミットするとアンカーを保存する() throws Exception {
+        var context = new ExecutionContext();
+        context.putLong("resume.position", 2L);
+        context.putString("resume.last.key", "2");
+
+        restartReadOneAndCommit(List.of("1", "2", "", "3"), context);
+
+        assertThat(context.getLong("resume.anchor.position")).isEqualTo(2L);
+        assertThat(context.getString("resume.anchor.key")).isEqualTo("2");
+    }
+
+    @Test
+    void 再開位置がキー不明ならリスタート後も保存済みのアンカーを使う() throws Exception {
+        List<String> items = List.of("1", "!biz2", "", "3");
+        ExecutionContext context = commitAfterIgnoringErrors(items, 2, ResumeKeyCheckingItemReaderTest::nullIfEmpty);
+        assertThat(context.containsKey(ResumeKeyCheckingItemReader.lastKeyKey("resume"))).isFalse();
+
+        restartReadOneAndCommit(items, context);
+
+        assertThat(context.getLong(ResumeKeyCheckingItemReader.anchorPositionKey("resume"))).isEqualTo(1L);
+        assertThat(context.getString(ResumeKeyCheckingItemReader.anchorKeyKey("resume"))).isEqualTo("1");
+    }
+
     // ---- ファイル（パースできない行を含む） ----
 
     private record Row(String code, String name) {

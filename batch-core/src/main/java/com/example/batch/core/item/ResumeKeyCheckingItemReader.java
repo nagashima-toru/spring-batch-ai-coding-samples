@@ -65,6 +65,8 @@ import com.example.batch.core.exception.BusinessException;
  *       この場合は別のパラメータで先頭から実行し直す</li>
  *   <li>本クラスを使う前の版で保存した実行（委譲先の {@code <Reader 名>.read.count} だけがある）は、
  *       続きから読めないためリスタートを失敗させる</li>
+ *   <li>2回目以降のリスタートでアンカーが失われる不具合（Issue #161）を直す前の版が、
+ *       アンカーを失った状態で保存した実行は検出できない</li>
  *   <li>スレッドセーフではない。マルチスレッド Step では使わない</li>
  * </ul>
  *
@@ -240,8 +242,14 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
         }
         lastKeyPosition = savedPosition;
         lastKey = savedKey;
-        anchorPosition = savedAnchorKey == null ? 0L : savedAnchorPosition;
-        anchorKey = savedAnchorKey;
+        if (savedKey != null && atResume.businessKey()) {
+            // 再開位置の要素が業務キーを持つ時は、それ自体がアンカー（update() は別に保存しない）
+            anchorPosition = savedPosition;
+            anchorKey = savedKey;
+        } else {
+            anchorPosition = savedAnchorKey == null ? 0L : savedAnchorPosition;
+            anchorKey = savedAnchorKey;
+        }
         log.info("再開位置の要素を照合し、続きから読みます: reader={}, position={}", name, savedPosition);
     }
 
@@ -265,8 +273,11 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
         delegate.close();
     }
 
-    /** 読み直しで1件読んだ結果。{@code key} が null ならキー不明。 */
-    private record ReadResult(boolean ended, @Nullable String key) {
+    /**
+     * 読み直しで1件読んだ結果。{@code key} が null ならキー不明。
+     * {@code businessKey} は、{@code key} が要素の業務キーの時に true。
+     */
+    private record ReadResult(boolean ended, @Nullable String key, boolean businessKey) {
     }
 
     /** リスタートの位置合わせで1件読み、照合用のキーを返す。 */
@@ -275,15 +286,15 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
         try {
             T item = delegate.read();
             if (item == null) {
-                return new ReadResult(true, null);
+                return new ReadResult(true, null, false);
             }
             String key = keyOf.apply(item);
-            return new ReadResult(false, key == null ? NULL_KEY : key);
+            return new ReadResult(false, key == null ? NULL_KEY : key, key != null);
         } catch (FlatFileParseException e) {
-            return new ReadResult(false, unparsableKey(e));
+            return new ReadResult(false, unparsableKey(e), false);
         } catch (ParseException | BusinessException e) {
             // 前回の実行で Skip した要素。もう一度失敗しても、位置は1つ進む
-            return new ReadResult(false, null);
+            return new ReadResult(false, null, false);
         } catch (Exception e) {
             throw new ItemStreamException("再開位置まで読み直す途中で失敗しました: reader=" + name
                     + ", position=" + position + ", 再開位置=" + savedPosition, e);
