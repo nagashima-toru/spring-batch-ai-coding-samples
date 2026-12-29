@@ -181,7 +181,9 @@ class RegionErrorWarningJobExecutionListenerTest {
         StepExecution regionCheck = new StepExecution(stepExecutionId, STEP_NAME, execution);
         regionCheck.getExecutionContext()
                 .putInt(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT, regionErrorCount);
-        regionCheck.getExecutionContext().putLong("regionErrorCountStepExecutionId", writerStepExecutionId);
+        regionCheck.getExecutionContext().putLong(
+                AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT_STEP_EXECUTION_ID,
+                writerStepExecutionId);
         execution.addStepExecution(regionCheck);
         return execution;
     }

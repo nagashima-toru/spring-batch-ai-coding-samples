@@ -328,6 +328,17 @@ class AnnouncementNotifyJobIT extends AbstractJobIT {
                 jdbcTemplate.execute("ALTER TABLE app.zip_code_master_it141 RENAME TO zip_code_master");
             }
             assertThat(second.getStatus()).isEqualTo(BatchStatus.FAILED);
+            // この回帰観点の前提: 実行2の Step2 は再実行され、その ExecutionContext は実行1の写しである
+            StepExecution secondRegionCheck = jobRepository.getLastStepExecution(
+                    second.getJobInstance(), AnnouncementNotifyJobConfig.REGION_CHECK_STEP_NAME);
+            assertThat(secondRegionCheck).isNotNull();
+            assertThat(secondRegionCheck.getId()).isNotEqualTo(firstRegionCheck.getId());
+            assertThat(secondRegionCheck.getExecutionContext()
+                    .getInt(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT))
+                    .isEqualTo(2);
+            assertThat(secondRegionCheck.getExecutionContext()
+                    .getLong(AnnouncementRegionCheckTasklet.STEP_CONTEXT_KEY_REGION_ERROR_COUNT_STEP_EXECUTION_ID))
+                    .isEqualTo(firstRegionCheck.getId());
 
             // 実行3: リスタートで完走する（Step2 の件数は0、Step3・Step4 が残りを処理する）
             completed = jobOperator.restart(second);
