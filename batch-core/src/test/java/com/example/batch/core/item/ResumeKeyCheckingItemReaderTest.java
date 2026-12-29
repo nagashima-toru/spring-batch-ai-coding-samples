@@ -94,7 +94,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 初回実行は先頭から読みコミット時に最後に読んだ要素の位置とキーを保存する() throws Exception {
+    void 初回実行でコミットした場合＿最後に読んだ要素の位置とキーを保存する() throws Exception {
         ExecutionContext context = commitAfter(List.of("1", "2", "3", "4"), 3);
 
         assertThat(context.getLong(ResumeKeyCheckingItemReader.positionKey("resume"))).isEqualTo(3L);
@@ -102,7 +102,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 入力が変わらなければリスタートで続きから読む() throws Exception {
+    void 入力が変わらない場合＿リスタートで続きから読む() throws Exception {
         List<String> items = new ArrayList<>(List.of("1", "2", "3", "4", "5"));
         ExecutionContext context = commitAfter(items, 3);
 
@@ -113,7 +113,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 再開位置より前の要素が消えていればリスタートは失敗する() throws Exception {
+    void 再開位置より前の要素が消えている場合＿リスタートは失敗する() throws Exception {
         List<String> items = new ArrayList<>(List.of("1", "2", "3", "4", "5"));
         ExecutionContext context = commitAfter(items, 3);
         items.remove("2");
@@ -126,7 +126,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 前で1件消え後ろに1件増えて件数が同じでもリスタートは失敗する() throws Exception {
+    void 前で1件消え後ろに1件増えて件数が同じ場合＿リスタートは失敗する() throws Exception {
         // 件数の突き合わせでは気付けない組み合わせ（Issue #135 の sample05 の例）
         List<String> items = new ArrayList<>(List.of("1", "2", "3", "4"));
         ExecutionContext context = commitAfter(items, 3);
@@ -139,7 +139,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 再開位置より前で1件消え1件増えても再開位置の要素が同じなら取りこぼさずに続きから読む() throws Exception {
+    void 再開位置より前で1件消え1件増え再開位置の要素が同じ場合＿取りこぼさずに続きから読む() throws Exception {
         List<String> items = new ArrayList<>(List.of("1", "2", "3", "4"));
         ExecutionContext context = commitAfter(items, 3);
         items.remove("2");
@@ -152,7 +152,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 再開位置より後ろに要素が増えた場合は増えた要素も読む() throws Exception {
+    void 再開位置より後ろに要素が増えた場合＿増えた要素も読む() throws Exception {
         List<String> items = new ArrayList<>(List.of("1", "2", "3"));
         ExecutionContext context = commitAfter(items, 3);
         items.add("9");
@@ -164,7 +164,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 入力が再開位置より短くなっていればリスタートは失敗する() throws Exception {
+    void 入力が再開位置より短くなっている場合＿リスタートは失敗する() throws Exception {
         List<String> items = new ArrayList<>(List.of("1", "2", "3"));
         ExecutionContext context = commitAfter(items, 3);
         items.remove("1");
@@ -175,7 +175,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 終端まで読んだ後に止まった実行は最後の要素の位置を保存しリスタートで終端を返す() throws Exception {
+    void 終端まで読んだ後に止まった場合＿最後の要素の位置を保存しリスタートで終端を返す() throws Exception {
         List<String> items = new ArrayList<>(List.of("1", "2"));
         var reader = checking(items);
         var context = new ExecutionContext();
@@ -191,7 +191,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void キーが無い要素で止まった場合もその要素を照合しリスタートで続きから読む() throws Exception {
+    void キーが無い要素で止まった場合＿その要素を照合しリスタートで続きから読む() throws Exception {
         List<String> items = List.of("1", "", "3");
         var first = new ResumeKeyCheckingItemReader<>("resume", new ListReader(items),
                 item -> item.isEmpty() ? null : item);
@@ -211,7 +211,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void キーが無い要素の位置に別の要素が来ていればリスタートは失敗する() throws Exception {
+    void キーが無い要素の位置に別の要素が来ている場合＿リスタートは失敗する() throws Exception {
         var first = new ResumeKeyCheckingItemReader<>("resume", new ListReader(List.of("1", "", "3")),
                 item -> item.isEmpty() ? null : item);
         var context = new ExecutionContext();
@@ -252,7 +252,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void キーが無い要素が並ぶ位置で止まった後に前の要素が消えていればアンカーの照合でリスタートは失敗する() {
+    void キーが無い要素が並ぶ位置で止まった後に前の要素が消えている場合＿アンカーの照合でリスタートは失敗する() {
         // 2行目・3行目がキー無し。2行目まで処理して止まり、1行目が消えると3行目が再開位置に来てキーが一致してしまう
         ExecutionContext context = commitAfterIgnoringErrors(List.of("1", "", "", "4"), 2,
                 ResumeKeyCheckingItemReaderTest::nullIfEmpty);
@@ -267,7 +267,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 再開位置の要素が業務キーを持つ時はアンカーを保存しない() throws Exception {
+    void 再開位置の要素が業務キーを持つ場合＿アンカーを保存しない() throws Exception {
         ExecutionContext context = commitAfter(List.of("1", "2", "3"), 2);
 
         assertThat(context.containsKey(ResumeKeyCheckingItemReader.anchorPositionKey("resume"))).isFalse();
@@ -275,7 +275,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 読み直しで前回Skipした業務例外が出ても1件進めて続きから読む() throws Exception {
+    void 読み直しで前回Skipした業務例外が出た場合＿1件進めて続きから読む() throws Exception {
         List<String> items = List.of("1", "!biz2", "3", "4");
         ExecutionContext context = commitAfterIgnoringErrors(items, 3, item -> item);
 
@@ -286,7 +286,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 業務例外の位置で止まった場合はキー不明のまま照合せずに続きから読む() throws Exception {
+    void 業務例外の位置で止まった場合＿キー不明のまま照合せずに続きから読む() throws Exception {
         List<String> items = List.of("1", "!biz2", "3");
         ExecutionContext context = commitAfterIgnoringErrors(items, 2, item -> item);
         assertThat(context.containsKey(ResumeKeyCheckingItemReader.lastKeyKey("resume"))).isFalse();
@@ -298,7 +298,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 読み直しで業務例外以外の例外が出たらリスタートは失敗する() {
+    void 読み直しで業務例外以外の例外が出た場合＿リスタートは失敗する() {
         ExecutionContext context = commitAfterIgnoringErrors(List.of("1", "2", "3"), 2, item -> item);
 
         var restarted = checking(List.of("!sys1", "2", "3"));
@@ -309,7 +309,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 以前の版で委譲先の読込件数だけが保存された実行はリスタートを失敗させる() {
+    void 以前の版で委譲先の読込件数だけが保存された場合＿リスタートを失敗させる() {
         var context = new ExecutionContext();
         context.putLong("listReader.read.count", 3L);
 
@@ -321,7 +321,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 保存した位置が無ければ照合せずに先頭から読む() throws Exception {
+    void 保存した位置が無い場合＿照合せずに先頭から読む() throws Exception {
         var reader = checking(List.of("1", "2"));
         reader.open(new ExecutionContext());
 
@@ -329,7 +329,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 読込位置を保存する設定の委譲先は受け付けない() {
+    void 委譲先が読込位置を保存する設定の場合＿受け付けない() {
         var delegate = new ListReader(List.of("1"));
         delegate.setSaveState(true);
 
@@ -339,7 +339,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 名前が空白なら受け付けない() {
+    void 名前が空白の場合＿受け付けない() {
         assertThatThrownBy(() -> new ResumeKeyCheckingItemReader<>(" ", new ListReader(List.of()), item -> item))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -361,7 +361,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 業務キーを持つ要素から再開してキー無し要素でコミットした後に入力が変われば次のリスタートは失敗する() throws Exception {
+    void 業務キーを持つ要素から再開しキー無し要素でコミット後に入力が変わった場合＿次のリスタートは失敗する() throws Exception {
         List<String> items = List.of("1", "2", "", "3", "");
         ExecutionContext context = commitAfterIgnoringErrors(items, 2, ResumeKeyCheckingItemReaderTest::nullIfEmpty);
         restartReadOneAndCommit(items, context);
@@ -375,7 +375,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void キーが無い要素から再開してキー無し要素でコミットした後に入力が変われば次のリスタートは失敗する() throws Exception {
+    void キーが無い要素から再開しキー無し要素でコミット後に入力が変わった場合＿次のリスタートは失敗する() throws Exception {
         List<String> items = List.of("1", "", "", "3", "");
         ExecutionContext context = commitAfterIgnoringErrors(items, 2, ResumeKeyCheckingItemReaderTest::nullIfEmpty);
         restartReadOneAndCommit(items, context);
@@ -389,7 +389,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 入力が変わらなければ1件ずつコミットとリスタートを繰り返しても全要素を1回ずつ順に読む() throws Exception {
+    void 入力を変えず1件ずつコミットとリスタートを繰り返した場合＿全要素を1回ずつ順に読む() throws Exception {
         List<String> items = List.of("1", "2", "", "3", "", "", "4");
         var context = new ExecutionContext();
         List<String> read = new ArrayList<>();
@@ -410,7 +410,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 修正前の版が保存した状態からリスタートしてキー無し要素でコミットするとアンカーを保存する() throws Exception {
+    void 修正前の版の保存状態から再開しキー無し要素でコミットした場合＿アンカーを保存する() throws Exception {
         var context = new ExecutionContext();
         context.putLong("resume.position", 2L);
         context.putString("resume.last.key", "2");
@@ -422,7 +422,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 再開位置がキー不明ならリスタート後も保存済みのアンカーを使う() throws Exception {
+    void 再開位置がキー不明の場合＿リスタート後も保存済みのアンカーを使う() throws Exception {
         List<String> items = List.of("1", "!biz2", "", "3");
         ExecutionContext context = commitAfterIgnoringErrors(items, 2, ResumeKeyCheckingItemReaderTest::nullIfEmpty);
         assertThat(context.containsKey(ResumeKeyCheckingItemReader.lastKeyKey("resume"))).isFalse();
@@ -436,7 +436,7 @@ class ResumeKeyCheckingItemReaderTest {
     // ---- 再開位置の境目とリスタートを重ねる場合 ----
 
     @Test
-    void 一件も読まずに保存した位置0からのリスタートでは先頭から読む() throws Exception {
+    void 一件も読まずに保存した位置0からリスタートした場合＿先頭から読む() throws Exception {
         List<String> items = List.of("1", "2", "3");
         ExecutionContext context = commitAfter(items, 0);
 
@@ -447,7 +447,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void リスタート後に続きを読んで保存すると次のリスタートはその続きから読む() throws Exception {
+    void リスタート後に続きを読んで保存した場合＿次のリスタートはその続きから読む() throws Exception {
         List<String> items = List.of("1", "2", "3", "4", "5", "6");
         ExecutionContext context = commitAfter(items, 2);
         var second = checking(items);
@@ -465,7 +465,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void リスタート後に読まずに保存してもアンカーの位置とキーは失われない() {
+    void リスタート後に読まずに保存した場合＿アンカーの位置とキーは失われない() {
         List<String> items = List.of("1", "2", "", "4");
         ExecutionContext context = commitAfterIgnoringErrors(items, 3,
                 ResumeKeyCheckingItemReaderTest::nullIfEmpty);
@@ -481,7 +481,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void アンカーより前の要素のキーがアンカーと違っても入力が同じなら続きから読む() throws Exception {
+    void アンカーより前の要素のキーがアンカーと違うが入力が同じ場合＿続きから読む() throws Exception {
         List<String> items = List.of("1", "2", "", "4");
         ExecutionContext context = commitAfterIgnoringErrors(items, 3,
                 ResumeKeyCheckingItemReaderTest::nullIfEmpty);
@@ -494,7 +494,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 業務例外の位置で止まった後に入力が短くなっていればリスタートは失敗する() {
+    void 業務例外の位置で止まった後に入力が短くなっている場合＿リスタートは失敗する() {
         ExecutionContext context = commitAfterIgnoringErrors(List.of("1", "!biz2"), 2, item -> item);
 
         var restarted = checking(List.of("1"));
@@ -505,7 +505,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void キーが無くアンカーも無い位置に別の要素が来ていればリスタートは失敗する() {
+    void キーが無くアンカーも無い位置に別の要素が来ている場合＿リスタートは失敗する() {
         ExecutionContext context = commitAfterIgnoringErrors(List.of(""), 1,
                 ResumeKeyCheckingItemReaderTest::nullIfEmpty);
 
@@ -520,7 +520,7 @@ class ResumeKeyCheckingItemReaderTest {
     // ---- 保存の形式と委譲先 ----
 
     @Test
-    void 保存するExecutionContextのキー名は決まった文字列である() {
+    void ExecutionContextに保存する場合＿キー名は決まった文字列である() {
         // キー名が変わると、前の版で保存した実行を再開できない
         ExecutionContext context = commitAfterIgnoringErrors(List.of("1", ""), 2,
                 ResumeKeyCheckingItemReaderTest::nullIfEmpty);
@@ -532,7 +532,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 標準Readerの基底クラスを継承しない委譲先にもupdateとcloseを呼ぶ() {
+    void 委譲先が標準Readerの基底クラスを継承しない場合＿updateとcloseを呼ぶ() {
         @SuppressWarnings("unchecked")
         ItemStreamReader<String> delegate = mock(ItemStreamReader.class);
         var reader = new ResumeKeyCheckingItemReader<>("resume", delegate, item -> item);
@@ -546,7 +546,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 委譲先の読込件数が0件ならリスタートを失敗させず先頭から読む() throws Exception {
+    void 委譲先の読込件数が0件の場合＿リスタートを失敗させず先頭から読む() throws Exception {
         var context = new ExecutionContext();
         context.putLong("listReader.read.count", 0L);
         var reader = checking(List.of("1", "2"));
@@ -557,7 +557,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 読込件数ではないキーに正の数があってもリスタートを失敗させず先頭から読む() throws Exception {
+    void 読込件数ではないキーに正の数がある場合＿リスタートを失敗させず先頭から読む() throws Exception {
         var context = new ExecutionContext();
         context.putLong("listReader.other.count", 3L);
         var reader = checking(List.of("1", "2"));
@@ -568,7 +568,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 読込件数のキーの値が数でなければリスタートを失敗させず先頭から読む() throws Exception {
+    void 読込件数のキーの値が数でない場合＿リスタートを失敗させず先頭から読む() throws Exception {
         var context = new ExecutionContext();
         context.putString("listReader.read.count", "3");
         var reader = checking(List.of("1", "2"));
@@ -595,7 +595,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 最後に読んだ行がパースできない行ならその行の内容を照合しリスタートで続きから読む() throws Exception {
+    void 最後に読んだ行がパースできない行の場合＿その行の内容を照合しリスタートで続きから読む() throws Exception {
         Path file = tempDir.resolve("in.csv");
         write(file, "code,name", "A,a", "B,b,extra", "C,c");
         var reader = fileReader(file);
@@ -613,7 +613,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void パースできない行のキーには行の内容を保存せずハッシュを保存する() throws Exception {
+    void パースできない行のキーを保存する場合＿行の内容を保存せずハッシュを保存する() throws Exception {
         Path file = tempDir.resolve("in.csv");
         write(file, "code,name", "A,a", "SECRET,b,extra");
         var reader = fileReader(file);
@@ -630,7 +630,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 不正な行をその場で直しても行数が同じならリスタートで続きから読む() throws Exception {
+    void 不正な行をその場で直して行数が同じ場合＿リスタートで続きから読む() throws Exception {
         Path file = tempDir.resolve("in.csv");
         write(file, "code,name", "A,a", "B,b,extra", "C,c", "D,d,extra", "E,e");
         var reader = fileReader(file);
@@ -650,7 +650,7 @@ class ResumeKeyCheckingItemReaderTest {
     }
 
     @Test
-    void 処理済みの不正な行を消すとリスタートは失敗する() throws Exception {
+    void 処理済みの不正な行を消した場合＿リスタートは失敗する() throws Exception {
         // Issue #135 の再現例: Skip 済みの B を消し D を直してリスタートすると、直した D を読み飛ばしていた
         Path file = tempDir.resolve("in.csv");
         write(file, "code,name", "A,a", "B,b,extra", "C,c", "D,d,extra", "E,e");
@@ -667,5 +667,97 @@ class ResumeKeyCheckingItemReaderTest {
         var restarted = fileReader(file);
 
         assertThatThrownBy(() -> restarted.open(context)).isInstanceOf(ItemStreamException.class);
+    }
+
+    // ---- 空文字・空白だけのキー（Issue #171） ----
+
+    @Test
+    void 空文字のキーの位置で止まった後に前の要素が消えていれば＿リスタートは失敗する() throws Exception {
+        ExecutionContext context = commitAfter(List.of("1", "", "3", ""), 2);
+
+        var restarted = checking(List.of("3", ""));
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("入力が変わった");
+    }
+
+    @Test
+    void 空白だけのキーの位置で止まった後に前の要素が消えていれば＿リスタートは失敗する() throws Exception {
+        ExecutionContext context = commitAfter(List.of("1", " \t　", "3", " \t　"), 2);
+
+        var restarted = checking(List.of("3", " \t　"));
+
+        assertThatThrownBy(() -> restarted.open(context))
+                .isInstanceOf(ItemStreamException.class)
+                .hasMessageContaining("入力が変わった");
+    }
+
+    @Test
+    void 空文字と空白だけのキーを読んだ場合＿キー無しを保存しアンカーにしない() throws Exception {
+        for (String blank : List.of("", " \t　")) {
+            ExecutionContext context = commitAfter(List.of("1", blank), 2);
+
+            assertThat(context.getString(ResumeKeyCheckingItemReader.lastKeyKey("resume")))
+                    .isEqualTo(ResumeKeyCheckingItemReader.NULL_KEY);
+            assertThat(context.getLong(ResumeKeyCheckingItemReader.anchorPositionKey("resume"))).isEqualTo(1L);
+            assertThat(context.getString(ResumeKeyCheckingItemReader.anchorKeyKey("resume"))).isEqualTo("1");
+        }
+    }
+
+    @Test
+    void 空文字と空白だけのキーを読み直した場合＿キー無しとして照合し続きから読む() throws Exception {
+        for (String blank : List.of("", " \t　")) {
+            List<String> items = List.of("1", blank, "3");
+            ExecutionContext context = commitAfter(items, 2);
+            var restarted = checking(items);
+            restarted.open(context);
+            var saved = new ExecutionContext();
+
+            restarted.update(saved);
+
+            assertThat(saved.getString(ResumeKeyCheckingItemReader.lastKeyKey("resume")))
+                    .isEqualTo(ResumeKeyCheckingItemReader.NULL_KEY);
+            assertThat(saved.getString(ResumeKeyCheckingItemReader.anchorKeyKey("resume"))).isEqualTo("1");
+            assertThat(readAll(restarted)).containsExactly("3");
+        }
+    }
+
+    @Test
+    void 前後に空白があるキーの場合＿加工せずに保存する() throws Exception {
+        ExecutionContext context = commitAfter(List.of(" 1 "), 1);
+
+        assertThat(context.getString(ResumeKeyCheckingItemReader.lastKeyKey("resume"))).isEqualTo(" 1 ");
+    }
+
+    @Test
+    void 前の版が空文字か空白だけの値を再開位置のキーに保存した場合＿リスタートは失敗する() {
+        for (String blank : List.of("", " \t　")) {
+            var context = new ExecutionContext();
+            context.putLong("resume.position", 2L);
+            context.putString("resume.last.key", blank);
+
+            var restarted = checking(List.of("1", blank, "3"));
+
+            assertThatThrownBy(() -> restarted.open(context))
+                    .isInstanceOf(ItemStreamException.class)
+                    .hasMessageContaining("再開位置の要素のキーが前回と違う");
+        }
+    }
+
+    @Test
+    void 前の版が空文字か空白だけの値をアンカーのキーに保存した場合＿リスタートは失敗する() {
+        for (String blank : List.of("", " \t　")) {
+            var context = new ExecutionContext();
+            context.putLong("resume.position", 2L);
+            context.putLong("resume.anchor.position", 1L);
+            context.putString("resume.anchor.key", blank);
+
+            var restarted = checking(List.of(blank, "!biz2", "3"));
+
+            assertThatThrownBy(() -> restarted.open(context))
+                    .isInstanceOf(ItemStreamException.class)
+                    .hasMessageContaining("再開位置より前の要素のキーが前回と違う");
+        }
     }
 }

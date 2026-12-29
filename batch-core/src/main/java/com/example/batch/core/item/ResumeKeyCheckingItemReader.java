@@ -27,17 +27,26 @@ import com.example.batch.core.exception.BusinessException;
  * 要素が消えたり増えたりすると、後ろの要素を読まないまま正常終了してしまう（Issue #135）。本クラスは
  * コミットごとに「最後に読んだ要素の位置とキー」を保存し、リスタートでは先頭から読み直してその位置の
  * 要素のキーを照合する。一致すれば続きから読み、違えば {@link ItemStreamException} で Step を失敗させる
- * （入力が変わったことを知らせ、取りこぼしたまま正常終了させない）。</p>
+ * （入力が変わったことを知らせ、取りこぼしたまま正常終了させないため。ただし、業務キーを持たない要素には下の限界がある）。</p>
  *
  * <p>照合するのは再開位置の1件（とアンカー、下記）だけ。再開位置より前で消えた件数と増えた件数がちょうど同じで、
- * かつ再開位置の要素が変わらなかった場合は一致とみなす。このとき、もとからあった要素はすべて
- * 前回の実行で処理済みか、これから読む側にあるため取りこぼさない（前に増えた要素は読まない）。
+ * かつ再開位置の要素が変わらなかった場合は一致とみなす。このとき、再開位置の要素が業務キーを持っていれば、
+ * もとからあった要素はすべて前回の実行で処理済みか、これから読む側にあるため取りこぼさない（前に増えた要素は読まない）。
  * 再開位置より前の不正な行をその場で直すだけ（件数もキーも変わらない）ならリスタートできる。</p>
  *
- * <p><b>キー:</b> キーは要素を一意に表す値（業務キー）にする。業務キーを持たない要素は次のキーで照合する。</p>
+ * <p>業務キーを持たない行どうしは区別できないことがあるため、次の場合は取りこぼしを検出できない（Issue #172）。</p>
+ * <ul>
+ *   <li>アンカー（下記）と再開位置の間のキー無しの行が2件以上消えると、後ろの業務キーを持つ行が再開位置より前にずれて、
+ *       読まれないことがありうる</li>
+ *   <li>再開位置のキー無しの行が消え、別のキー無しの行がその位置に来ると、その行を読まないことがありうる</li>
+ * </ul>
+ *
+ * <p><b>キー:</b> キーは要素を一意に表す値（業務キー）にする。{@code keyOf} は、キーが無ければ null を返す。
+ * 空文字・空白だけの値（{@link String#isBlank()} が真）を返した場合も、キー無しとして扱う。
+ * それ以外の値は加工せず（前後の空白も削らず）照合する。業務キーを持たない要素は次のキーで照合する。</p>
  * <ul>
  *   <li>パースできなかった行（{@link FlatFileParseException}）: 行の内容のハッシュ（SHA-256。行の内容そのものは保存しない）</li>
- *   <li>キーが null の要素（業務キーが空の不正行など）: null を表す決まった値</li>
+ *   <li>キー無しの要素（業務キーが空の不正行など）: キー無しを表す決まった値</li>
  *   <li>それ以外の読込例外（{@link ParseException}・{@link BusinessException}）: キー不明。照合しない（警告ログを出す）</li>
  * </ul>
  * <p>これらは一意とは限らない（同じ内容の不正行が並ぶ等）。そのため、再開位置の要素が業務キーを持たない場合は、
@@ -65,6 +74,8 @@ import com.example.batch.core.exception.BusinessException;
  *       この場合は別のパラメータで先頭から実行し直す</li>
  *   <li>本クラスを使う前の版で保存した実行（委譲先の {@code <Reader 名>.read.count} だけがある）は、
  *       続きから読めないためリスタートを失敗させる</li>
+ *   <li>空文字・空白だけの値をキー無しとして扱う前の版が、その値を再開位置のキーやアンカーのキーとして
+ *       保存した実行は、照合に失敗してリスタートが止まりうる。この場合は別のパラメータで先頭から実行し直す</li>
  *   <li>2回目以降のリスタートでアンカーが失われる不具合（Issue #161）を直す前の版が、
  *       アンカーを失った状態で保存した実行は検出できない</li>
  *   <li>スレッドセーフではない。マルチスレッド Step では使わない</li>
@@ -92,7 +103,8 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
     static final String UNPARSABLE_PREFIX = "unparsable:";
 
     /**
-     * キーが null の要素（業務キーが空の不正行など。Processor で Skip される）に使うキー。
+     * キー無しの要素（{@code keyOf} が null・空文字・空白だけの値を返す。業務キーが空の不正行など。
+     * Processor で Skip される）に使うキー。
      * 業務キーと重ならないよう、制御文字で始める。
      */
     static final String NULL_KEY = "\u0000null";
@@ -114,7 +126,8 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
     /**
      * @param name     位置と照合キーの保存に使う名前（委譲先の Reader 名とは別の名前にする）
      * @param delegate 包む Reader（読込位置を保存しない設定にする）
-     * @param keyOf    要素から照合キー（業務キー）を取り出す関数
+     * @param keyOf    要素から照合キー（業務キー）を取り出す関数。キーが無ければ null を返す
+     *                 （空文字・空白だけの値もキー無しとして扱う）
      */
     public ResumeKeyCheckingItemReader(String name, ItemStreamReader<T> delegate, Function<T, String> keyOf) {
         if (name == null || name.isBlank()) {
@@ -181,7 +194,7 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
         try {
             T item = delegate.read();
             if (item != null) {
-                String key = keyOf.apply(item);
+                String key = businessKeyOf(item);
                 lastKey = key == null ? NULL_KEY : key;
                 lastKeyPosition = position;
                 if (key != null) {
@@ -288,7 +301,7 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
             if (item == null) {
                 return new ReadResult(true, null, false);
             }
-            String key = keyOf.apply(item);
+            String key = businessKeyOf(item);
             return new ReadResult(false, key == null ? NULL_KEY : key, key != null);
         } catch (FlatFileParseException e) {
             return new ReadResult(false, unparsableKey(e), false);
@@ -299,6 +312,12 @@ public class ResumeKeyCheckingItemReader<T> implements ItemStreamReader<T> {
             throw new ItemStreamException("再開位置まで読み直す途中で失敗しました: reader=" + name
                     + ", position=" + position + ", 再開位置=" + savedPosition, e);
         }
+    }
+
+    /** 要素の業務キーを返す。キー無し（null・空文字・空白だけ）なら null。 */
+    private @Nullable String businessKeyOf(T item) {
+        String key = keyOf.apply(item);
+        return key == null || key.isBlank() ? null : key;
     }
 
     /** 本クラスを使う前の版が保存した、委譲先の読込件数だけが残っている実行は続きから読めないため止める。 */
