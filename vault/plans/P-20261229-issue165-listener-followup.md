@@ -21,7 +21,7 @@ status: approved
 |---|---|---|---|---|---|
 | T-01 | done | 1 | - | お知らせ通知の設計書に、読み込み失敗時の警告終了と是正手順の残りを書く | |
 | T-02 | doing | 1 | T-01 | RegionErrorWarningJobExecutionListener が読み込み失敗時に警告終了にする | |
-| T-03 | review | 1 | - | PointExpiryJobIT のコメントと、手順書の targetTests の書き漏れを直す | |
+| T-03 | done | 1 | - | PointExpiryJobIT のコメントと、手順書の targetTests の書き漏れを直す | |
 | T-04 | todo | 0 | T-01, T-02, T-03 | 計画の差分が `/code-review` を通過する | |
 
 ## 計画の受け入れ基準
