@@ -1,6 +1,6 @@
 ---
 id: P-20261229-issue148-test-hardening
-status: approved
+status: done
 ---
 # ゴール
 GitHub Issue #148「#138・#139 修正のテストの補強」を満たし、あわせてテストの弱さを手元で測れるように PIT（ミューテーションテスト）の `pit` プロファイルを batch-core に足す（CI では動かさない）。本体のコード（`src/main`）は変えない。PR は1本。
