@@ -101,7 +101,7 @@ class CumulativeBusinessSkipPolicyTest {
     }
 
     @Test
-    void コミット前に失敗したStepはStepのExecutionContextに前回までの累計を残す() {
+    void チャンクのコミット前に失敗した場合＿StepのExecutionContextに前回までの累計を残す() {
         // 今回の実行はチャンクをコミットしていない（ロールバックしたチャンクの Skip 4件は数えない）
         stepContext.putLong(CumulativeBusinessSkipPolicy.SKIP_COUNT_KEY, 2L);
         StepExecution step = stepExecution(4);
@@ -133,6 +133,14 @@ class CumulativeBusinessSkipPolicyTest {
         assertThatThrownBy(() -> policy.shouldSkip(new BusinessException("入力不正"), 0))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("stream");
+    }
+
+    @Test
+    void streamに登録されていない時にSkip対象外の例外が起きた場合＿登録漏れの例外にせずSkipしない() {
+        // open を呼ばない（stream への登録漏れ）。登録漏れの例外を投げると、元の失敗原因（DB断）が隠れる
+        policy.beforeStep(stepExecution(0));
+
+        assertThat(policy.shouldSkip(new SystemException("DB断"), 0)).isFalse();
     }
 
     @Test
