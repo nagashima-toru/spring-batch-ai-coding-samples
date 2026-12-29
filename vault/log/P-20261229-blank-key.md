@@ -1,2 +1,3 @@
 - 2026-12-29 19:37 - draft→approved /plan による自動承認
 - 2026-12-29 19:37 T-01 todo→doing attempt=1
+- 2026-12-29 23:08 T-01 doing→doing attempt=2 利用上限による中断から再開
