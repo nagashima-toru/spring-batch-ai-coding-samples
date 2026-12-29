@@ -1,6 +1,6 @@
 ---
 id: P-20261229-region-warning-followup
-status: approved
+status: done
 ---
 # ゴール
 お知らせ通知（ANNOUNCE-001）の区域エラーの警告に残った2つの Issue を直す。
