@@ -81,15 +81,17 @@
                         <groupId>org.pitest</groupId>
                         <artifactId>pitest-maven</artifactId>
                         <configuration>
-                            <!-- リスタートをまたぐ Skip の累計の、書く側と読む側 -->
+                            <!-- リスタートをまたぐ Skip の累計の書く側と読む側、リスタートの再開位置を照合する Reader -->
                             <targetClasses>
                                 <param>com.example.batch.core.exception.CumulativeBusinessSkipPolicy</param>
                                 <param>com.example.batch.core.listener.LoggingJobExecutionListener</param>
+                                <param>com.example.batch.core.item.ResumeKeyCheckingItemReader</param>
                             </targetClasses>
                             <targetTests>
                                 <param>com.example.batch.core.exception.CumulativeBusinessSkipPolicyTest</param>
                                 <param>com.example.batch.core.listener.LoggingJobExecutionListenerTest</param>
                                 <param>com.example.batch.core.listener.LoggingJobExecutionListenerAcrossRestartTest</param>
+                                <param>com.example.batch.core.item.ResumeKeyCheckingItemReaderTest</param>
                             </targetTests>
                             <mutators>
                                 <mutator>STRONGER</mutator>
